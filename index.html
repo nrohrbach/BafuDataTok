@@ -203,37 +203,36 @@ async function nawaEntry() {
 }
 
 /* ---- Quelle 4: Flussvermessung – Querprofile (Stichprobe der ersten 3000 Benchmarks, Reihenfolge laut Doku undefiniert) ---- */
-/* Die Tabellen der Flussvermessung verlangen einen Filter auf gwl_no (Schutz vor Full Scans, bestätigt durch die API).
-   Auflisten geht daher nur über einen Teilfilter: zufälliges Anfangszeichen via _startswith, Ergebnis je Zeichen gecached. */
-const benchCache = new Map();
-async function loadBench(prefix) {
-  if (!benchCache.has(prefix)) benchCache.set(prefix, gql(`query($p:String!){ water{ river_profile{
-      benchmarks(where:{ gwlNo:{ _startswith:$p } }, limit:2000) { gwlNo riverName sectionName } } } }`, { p: prefix })
-    .then(d => d.water.river_profile.benchmarks.filter(b => b.gwlNo && b.sectionName)));
-  return benchCache.get(prefix);
-}
-const PREFIXES = '0123456789'.split('');
-async function randomBench() {
-  for (const p of [...PREFIXES].sort(() => Math.random() - 0.5)) {
-    const rows = await loadBench(p);
-    if (rows.length) return pick(rows);
+/* Die Tabellen der Flussvermessung verlangen einen Filter auf gwl_no (von der API bestätigt). Der String-Filter kennt nur
+   _eq, _neq, _in, _nin, _is_null, _startswith; Ziffern-Prefixe (0–9) trafen nichts. Deshalb: _is_null:false erfüllt den
+   Pflichtfilter und listet beliebige Gewässernummern. Mehrere Tabellen werden der Reihe nach probiert. ---- */
+let gwlP = null;
+const loadGwl = () => gwlP ||= (async () => {
+  let lastErr = null;
+  for (const tbl of ['benchmarks', 'special_objects', 'longitudinal_profiles', 'cross_sections']) {
+    try {
+      const d = await gql(`{ water { river_profile { ${tbl}(where:{ gwlNo:{ _is_null:false } }, limit:3000) { gwlNo } } } }`);
+      const ids = [...new Set(d.water.river_profile[tbl].map(r => r.gwlNo).filter(Boolean))];
+      if (ids.length) return ids;
+    } catch (e) { lastErr = e; }
   }
-  throw new Error('Keine Benchmarks gefunden');
-}
+  throw lastErr || new Error('Keine Gewässernummern gefunden');
+})();
 async function profileEntry() {
+  const ids = await loadGwl();
   for (let i = 0; i < 8; i++) {
-    const b = await randomBench();
-    const d = await gql(`query($g:String!,$s:String!){ water{ river_profile{
-        cross_sections(where:{ gwlNo:{ _eq:$g }, sectionName:{ _eq:$s } }, limit:1000) {
-          gewissAddress crossDistance easting northing height surveyDate riverName sectionName } } } }`, { g: b.gwlNo, s: b.sectionName });
+    const g = pick(ids);
+    const d = await gql(`query($g:String!){ water{ river_profile{
+        cross_sections(where:{ gwlNo:{ _eq:$g } }, limit:1000) {
+          gewissAddress crossDistance easting northing height surveyDate riverName sectionName } } } }`, { g });
     const groups = new Map();
     for (const r of d.water.river_profile.cross_sections)
       if (r.crossDistance != null && r.height != null) (groups.get(r.gewissAddress) || groups.set(r.gewissAddress, []).get(r.gewissAddress)).push(r);
-    const cands = [...groups.values()].filter(g => g.length >= 5);
+    const cands = [...groups.values()].filter(g2 => g2.length >= 5);
     if (!cands.length) continue;
     const pts = pick(cands).sort((a, b2) => a.crossDistance - b2.crossDistance);
     const ll = lv95ToWgs(pts[0].easting, pts[0].northing);
-    return { type: 'profile', pts, ll, river: pts[0].riverName || b.riverName, section: pts[0].sectionName };
+    return { type: 'profile', pts, ll, river: pts[0].riverName, section: pts[0].sectionName };
   }
   throw new Error('Keine Querprofile gefunden');
 }
