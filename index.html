@@ -231,8 +231,9 @@ async function profileEntry() {
     const cands = [...groups.values()].filter(g2 => g2.length >= 5);
     if (!cands.length) continue;
     const pts = pick(cands).sort((a, b2) => a.crossDistance - b2.crossDistance);
-    const ll = lv95ToWgs(pts[0].easting, pts[0].northing);
-    return { type: 'profile', pts, ll, river: pts[0].riverName, section: pts[0].sectionName };
+    const line = pts.map(p => lv95ToWgs(p.easting, p.northing)).filter(Boolean);
+    const ll = line[0] || null;
+    return { type: 'profile', pts, ll, line, river: pts[0].riverName, section: pts[0].sectionName };
   }
   throw new Error('Keine Querprofile gefunden');
 }
@@ -263,6 +264,23 @@ async function initMap(card) {
   const map = new maplibregl.Map({ container: el, style: CONFIG.basemapStyle, attributionControl: { compact: true },
     bounds: CONFIG.swissBounds, fitBoundsOptions: { padding: 20 }, cooperativeGestures: true });
   mapOf.set(card, map);
+  if (card._line) {                                   // Querprofil: Linie zeichnen, auf Profil heranzoomen
+    map.once('load', () => {
+      const coords = card._line;
+      map.addSource('qp', { type: 'geojson', data: { type: 'FeatureCollection', features: [
+        { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } },
+        ...coords.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })) ] } });
+      map.addLayer({ id: 'qp-casing', type: 'line', source: 'qp', filter: ['==', '$type', 'LineString'],
+        paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.9 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      map.addLayer({ id: 'qp-line', type: 'line', source: 'qp', filter: ['==', '$type', 'LineString'],
+        paint: { 'line-color': '#d8232a', 'line-width': 4 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+      map.addLayer({ id: 'qp-pts', type: 'circle', source: 'qp', filter: ['==', '$type', 'Point'],
+        paint: { 'circle-radius': 3, 'circle-color': '#fff', 'circle-stroke-color': '#d8232a', 'circle-stroke-width': 1.5 } });
+      const b = coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
+      map.fitBounds(b, { padding: { top: 90, bottom: 320, left: 40, right: 40 }, maxZoom: 18.5, duration: 1800 });
+    });
+    return;
+  }
   let c = card._center;
   if (c instanceof Promise) c = await c;
   if (!c || !mapOf.has(card)) return;
@@ -340,8 +358,8 @@ function buildNawa({ st, r, name, group }) {
       <button class="sec" data-next>${t.next}</button></div></div>`;
   return card;
 }
-function buildProfile({ pts, ll, river, section }) {
-  const card = document.createElement('section'); card.className = 'card'; card._center = ll;
+function buildProfile({ pts, ll, line, river, section }) {
+  const card = document.createElement('section'); card.className = 'card'; card._center = ll; card._line = line.length >= 2 ? line : null;
   const hs = pts.map(p => p.height), w = pts.at(-1).crossDistance - pts[0].crossDistance;
   const date = pts[0].surveyDate ? String(pts[0].surveyDate).slice(0, 10) : '';
   card.innerHTML = `<div class="map"></div><div class="shade">
