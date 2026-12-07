@@ -5,6 +5,13 @@ Statische Single-Page-App (`index.html`), kein Build, kein Tracking, keine Perso
 
 Live: https://nrohrbach.github.io/BafuDataTok/
 
+## Screenshots
+
+| Hydrologie | Baumkronen | Flussvermessung |
+|:---:|:---:|:---:|
+| <img src="docs/screenshot-hydro.png" width="240" alt="Hydrologie: Messstation mit Verlauf der letzten 72 Stunden"> | <img src="docs/screenshot-baumkronen.png" width="240" alt="Baumkronen: Gemeinde mit hervorgehobener Grenze"> | <img src="docs/screenshot-flussvermessung.png" width="240" alt="Flussvermessung: Querprofil als Linie auf der Karte"> |
+| Messstation mit Verlauf (72 h) | Gemeinde mit hervorgehobener Grenze | Querprofil als Linie und Höhenkurve |
+
 ## Kartentypen
 
 | Typ | Inhalt | Quelle (GraphQL) |
