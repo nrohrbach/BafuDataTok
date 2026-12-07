@@ -42,12 +42,6 @@
   .msg { height:100dvh; display:flex; align-items:center; justify-content:center; padding:30px; text-align:center;
     color:var(--muted); scroll-snap-align:start; }
   .msg code { color:var(--fg); background:#fff1; padding:1px 5px; border-radius:3px; word-break:break-all; }
-  .card.plain { background:radial-gradient(circle at 20% 10%, #243044, #11151b 70%); }
-  .card.plain .shade { top:0; display:flex; flex-direction:column; justify-content:center; background:none; padding:70px 22px 30px; }
-  .bars { margin:10px 0 12px; max-width:520px; }
-  .bar { position:relative; background:#fff1; border-radius:5px; margin:6px 0; padding:6px 10px; font-size:14px; overflow:hidden; }
-  .bar i { position:absolute; left:0; top:0; bottom:0; background:#4aa3ff55; }
-  .bar span { position:relative; display:flex; justify-content:space-between; gap:10px; }
   .dot { width:18px; height:18px; border-radius:50%; background:var(--accent); border:3px solid #fff; box-shadow:0 0 0 6px #d8232a55; }
 </style>
 </head>
@@ -111,21 +105,6 @@ const CSP = { de:'Nicht in der Claude-Vorschau öffnen (sie blockiert externe Ho
   it:'Non aprire nell’anteprima di Claude (host esterni bloccati), ma in locale o su GitHub Pages.',
   en:'Do not open in the Claude preview (it blocks external hosts); use localhost or GitHub Pages.' };
 for (const l in I18N) Object.assign(I18N[l], EXTRA[l], { errCsp: CSP[l] });
-const EXTRA2 = {
-  de:{ noiseTheme:'Lärm · Strassenverkehr', leqDay:'Mittelungspegel Tag (Leq)', leqNight:'Nacht (Leq)', adt:'Fahrzeuge pro Tag (DTV)', speed:'Signalisiert Tag', length:'Abschnittslänge', owner:'Eigentümer',
-       nisTheme:'Strahlung · NIS-Umfrage', nisBasis:'Anteil der Befragten (gewichtet)', nisSrc:'Repräsentative Umfrage BAFU/BAG, Nov. 2024, ca. 1000 Personen ab 18 J. · Fragetext englisch', persons:'Personen',
-       lcaTheme:'Wirtschaft · Ökobilanz', per:'pro', negNote:'Negativer Wert = vermiedene Belastung', lcaSrc:'Ökoinventardatenbank BAFU' },
-  fr:{ noiseTheme:'Bruit · Trafic routier', leqDay:'Niveau moyen jour (Leq)', leqNight:'Nuit (Leq)', adt:'Véhicules par jour (TJM)', speed:'Vitesse signalée jour', length:'Longueur du tronçon', owner:'Propriétaire',
-       nisTheme:'Rayonnement · Enquête RNI', nisBasis:'Part des personnes interrogées (pondérée)', nisSrc:'Enquête représentative OFEV/OFSP, nov. 2024, env. 1000 personnes dès 18 ans · questions en anglais', persons:'personnes',
-       lcaTheme:'Économie · Écobilan', per:'par', negNote:'Valeur négative = charge évitée', lcaSrc:'Base de données d’écoinventaire OFEV' },
-  it:{ noiseTheme:'Rumore · Traffico stradale', leqDay:'Livello medio giorno (Leq)', leqNight:'Notte (Leq)', adt:'Veicoli al giorno (TGM)', speed:'Velocità segnalata giorno', length:'Lunghezza del tratto', owner:'Proprietario',
-       nisTheme:'Radiazioni · Sondaggio NIR', nisBasis:'Quota degli intervistati (ponderata)', nisSrc:'Sondaggio rappresentativo UFAM/UFSP, nov. 2024, ca. 1000 persone da 18 anni · domande in inglese', persons:'persone',
-       lcaTheme:'Economia · Ecobilancio', per:'per', negNote:'Valore negativo = carico evitato', lcaSrc:'Banca dati ecoinventario UFAM' },
-  en:{ noiseTheme:'Noise · Road traffic', leqDay:'Mean level day (Leq)', leqNight:'Night (Leq)', adt:'Vehicles per day (ADT)', speed:'Posted speed day', length:'Section length', owner:'Owner',
-       nisTheme:'Radiation · NIR survey', nisBasis:'Share of respondents (weighted)', nisSrc:'Representative survey FOEN/FOPH, Nov 2024, about 1000 people aged 18+', persons:'people',
-       lcaTheme:'Economy · Life cycle', per:'per', negNote:'Negative value = avoided burden', lcaSrc:'FOEN life cycle inventory database' }
-};
-for (const l in I18N) Object.assign(I18N[l], EXTRA2[l]);
 let lang = (params.get('lang') || navigator.language || 'de').slice(0,2);
 if (!I18N[lang]) lang = 'de';
 const t = I18N[lang];
@@ -255,85 +234,6 @@ async function geocodeMunicipality(name) {
   } catch { return null; }
 }
 
-/* ---- Hilfen für Tabellen, deren Pfad per Introspektion gesucht wird (nur Ökoinventar) ---- */
-const unwrap = ty => ty?.name ? ty.name : ty?.ofType ? unwrap(ty.ofType) : null;
-const TYPE_Q = n => `{ __type(name:"${n}") { fields { name type { name kind ofType { name kind ofType { name kind ofType { name } } } } } } }`;
-async function findPath(typeName, marker, path = [], depth = 0) {
-  if (depth > 3) return null;
-  const d = await gql(TYPE_Q(typeName));
-  const fields = d.__type?.fields || [];
-  if (fields.some(f => f.name === marker)) return path;
-  for (const f of fields) {
-    const tn = unwrap(f.type);
-    if (!tn || tn.startsWith('__') || ['String','Int','Float','Boolean','ID','AWSDateTime'].includes(tn)) continue;
-    if (depth === 0 && f.name !== 'economy_consumption') continue;
-    const hit = await findPath(tn, marker, [...path, f.name], depth + 1);
-    if (hit) return hit;
-  }
-  return null;
-}
-const nest = (path, args, sel) =>
-  `{ ${path.slice(0, -1).map(p => p + ' {').join(' ')} ${path.at(-1)}(${args}) { ${sel} } ${'}'.repeat(path.length - 1)} }`;
-const dig = (d, path) => path.reduce((n, p) => n[p], d);
-
-/* ---- Quelle 5: Lärm – Strassenabschnitte (keine Geometrie in der Tabelle → Karte ohne Position).
-        Felder per Introspektion bestätigt; Stichprobe: Abschnitte mit DTV ≥ 1000. ---- */
-let roadP = null;
-const loadRoads = () => roadP ||= gql(`{ noise { road_emissions {
-    road_sections(where:{ averageDailyTraffic:{ _gte:1000 } }, limit:2000) {
-      leqDayDb leqNightDb streetClass roadOwner roadSectionType averageDailyTraffic signpostedSpeedDayKmh sectionLengthM laneCount } } } }`)
-  .then(d => d.noise.road_emissions.road_sections.filter(r => r.leqDayDb != null));
-async function noiseEntry() { return { type: 'noise', r: pick(await loadRoads()) }; }
-
-/* ---- Quelle 6: NIS-Umfrage (Long-Format, gewichtet) ----
-   Items aus einer Stichprobe, dann alle Zeilen eines Items (≤ 10 000 Zeilen/Abfrage) → Anteile je Antwort. ---- */
-let nisItemsP = null;
-const loadNisItems = () => nisItemsP ||= gql(`{ radiation { nis_survey { responses(limit:1500) { itemId itemText responseValueType } } } }`)
-  .then(d => {
-    const m = new Map();
-    for (const r of d.radiation.nis_survey.responses)
-      if (['categorical', 'boolean'].includes(r.responseValueType) && r.itemText && r.itemText.length > 12) m.set(r.itemId, r.itemText);
-    return [...m];
-  });
-const DK = /don.?t know|no answer|weiss nicht|keine antwort|refus/i;
-async function nisEntry() {
-  const items = await loadNisItems();
-  if (!items.length) throw new Error('Keine NIS-Items');
-  for (let i = 0; i < 6; i++) {
-    const [itemId, itemText] = pick(items);
-    const d = await gql(`query($i:String!){ radiation{ nis_survey{
-        responses(where:{ itemId:{ _eq:$i } }, limit:9999) { interviewId interviewWeight responseText } } } }`, { i: itemId });
-    const rows = d.radiation.nis_survey.responses;
-    if (!rows.length || rows.length >= 9999) continue;
-    const w = new Map(); rows.forEach(r => w.set(r.interviewId, r.interviewWeight || 1));
-    const total = [...w.values()].reduce((a, b) => a + b, 0);
-    const seen = new Set(), sums = new Map();
-    for (const r of rows) {
-      const key = r.interviewId + '|' + r.responseText;
-      if (seen.has(key) || !r.responseText || DK.test(r.responseText)) continue;
-      seen.add(key); sums.set(r.responseText, (sums.get(r.responseText) || 0) + w.get(r.interviewId));
-    }
-    const bars = [...sums].map(([text, v]) => ({ text, pct: v / total * 100 })).sort((a, b) => b.pct - a.pct).slice(0, 5);
-    if (bars.length < 2) continue;
-    return { type: 'nis', itemText, bars, n: w.size };
-  }
-  throw new Error('Keine NIS-Auswertung möglich');
-}
-
-/* ---- Quelle 7: Ökoinventar – Tabellenpfad unbekannt → Introspektion ab economy_consumption ---- */
-let lcaP = null;
-const LCA_SEL = 'processName location category impactMethod impactCategory impactCategoryUnit referenceUnit value version lastDatasetUpdateYear';
-const loadLca = () => lcaP ||= (async () => {
-  const root = await gql(`{ __schema { queryType { name } } }`);
-  const path = await findPath(root.__schema.queryType.name, 'processName');
-  if (!path) throw new Error('Ökoinventar-Tabelle nicht gefunden');
-  const d = await gql(nest(path, `where:{ impactMethod:{ _startswith:"IPCC" } }, limit:3000`, LCA_SEL));
-  const rows = dig(d, path).filter(r => r.value != null && r.processName);
-  const clim = rows.filter(r => /climate change/i.test(r.impactCategory || ''));
-  return clim.length > 50 ? clim : rows;
-})();
-async function lcaEntry() { return { type: 'lca', r: pick(await loadLca()) }; }
-
 /* ================== Karten (lazy, mit Aufräumen) ================== */
 const feed = document.getElementById('feed');
 const mapOf = new WeakMap();
@@ -445,53 +345,13 @@ function buildProfile({ pts, ll, river, section }) {
   return card;
 }
 
-function plainCard(html) {
-  const card = document.createElement('section'); card.className = 'card plain';
-  card.innerHTML = `<div class="shade">${html}</div>`;
-  return card;
-}
-const nextBtn = `<button class="sec" data-next>${t.next}</button>`;
-function buildNoise({ r }) {
-  return plainCard(`<span class="theme">${t.noiseTheme}</span>
-    <h2>${esc(r.streetClass || r.roadSectionType || '')}</h2>
-    <div class="big">${fmt(r.leqDayDb, 1)}<small>dB · ${t.leqDay}</small></div>
-    <div class="stats">
-      ${r.leqNightDb != null ? `<div class="stat"><b>${fmt(r.leqNightDb, 1)} dB</b><span>${t.leqNight}</span></div>` : ''}
-      ${r.averageDailyTraffic != null ? `<div class="stat"><b>${fmt(r.averageDailyTraffic, 0)}</b><span>${t.adt}</span></div>` : ''}
-      ${r.signpostedSpeedDayKmh != null ? `<div class="stat"><b>${fmt(r.signpostedSpeedDayKmh, 0)} km/h</b><span>${t.speed}</span></div>` : ''}
-      ${r.sectionLengthM != null ? `<div class="stat"><b>${fmt(r.sectionLengthM, 0)} m</b><span>${t.length}</span></div>` : ''}</div>
-    <div class="meta">${r.roadOwner ? `<span>${t.owner}: ${esc(r.roadOwner)}</span>` : ''}${r.roadSectionType ? `<span>${esc(r.roadSectionType)}</span>` : ''}</div>
-    <div class="actions"><a href="${CONFIG.portalUrl}" target="_blank" rel="noopener">${t.open}</a>${nextBtn}</div>`);
-}
-function buildNis({ itemText, bars, n }) {
-  return plainCard(`<span class="theme">${t.nisTheme}</span>
-    <h2>${esc(itemText)}</h2>
-    <div class="bars">${bars.map(b => `<div class="bar"><i style="width:${b.pct.toFixed(1)}%"></i><span><b>${esc(b.text)}</b><b>${fmt(b.pct, 0)} %</b></span></div>`).join('')}</div>
-    <div class="meta"><span>${t.nisBasis}</span><span>n = ${fmt(n, 0)} ${t.persons}</span><span>${t.nisSrc}</span></div>
-    <div class="actions"><a href="${CONFIG.portalUrl}dataproduct-radiation-nis-survey" target="_blank" rel="noopener">${t.open}</a>${nextBtn}</div>`);
-}
-function buildLca({ r }) {
-  const v = Number(r.value), abs = Math.abs(v);
-  const num = abs !== 0 && (abs < 0.01 || abs >= 1e6) ? v.toExponential(2) : fmt(v, abs < 1 ? 4 : 2);
-  return plainCard(`<span class="theme">${t.lcaTheme}</span>
-    <h2>${esc(r.processName)}</h2>
-    <div class="big">${num}<small>${esc(r.impactCategoryUnit || '')} ${t.per} ${esc(r.referenceUnit || '')}</small></div>
-    <p>${esc(r.impactCategory || '')}${r.impactMethod ? ' · ' + esc(r.impactMethod) : ''}</p>
-    <div class="meta">${r.location ? `<span>${esc(r.location)}</span>` : ''}${r.category ? `<span>${esc(r.category)}</span>` : ''}
-      ${r.version ? `<span>${esc(r.version)}</span>` : ''}<span>${t.lcaSrc}</span>${v < 0 ? `<span>${t.negNote}</span>` : ''}</div>
-    <div class="actions"><a href="${CONFIG.portalUrl}dataproduct-economy-consumption-lca" target="_blank" rel="noopener">${t.open}</a>${nextBtn}</div>`);
-}
-
 /* ================== Endlos-Feed ================== */
 let loading = false;
 const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird für die Sitzung deaktiviert
-  hydro:   { w: 28, make: async () => buildHydro(await hydroEntry()) },
-  tree:    { w: 16, make: async () => buildTree(await treeEntry()) },
-  nawa:    { w: 14, make: async () => buildNawa(await nawaEntry()) },
-  profile: { w: 10, make: async () => buildProfile(await profileEntry()) },
-  noise:   { w: 10, make: async () => buildNoise(await noiseEntry()) },
-  nis:     { w: 11, make: async () => buildNis(await nisEntry()) },
-  lca:     { w: 11, make: async () => buildLca(await lcaEntry()) }
+  hydro:   { w: 40, make: async () => buildHydro(await hydroEntry()) },
+  tree:    { w: 25, make: async () => buildTree(await treeEntry()) },
+  nawa:    { w: 20, make: async () => buildNawa(await nawaEntry()) },
+  profile: { w: 15, make: async () => buildProfile(await profileEntry()) }
 };
 async function nextCard() {
   let lastErr = null;
@@ -511,7 +371,7 @@ async function addCards(n = 1) {
     for (let i = 0; i < n; i++) {
       const card = await nextCard();
       card.querySelector('[data-next]').onclick = () => card.nextElementSibling?.scrollIntoView();
-      feed.appendChild(card); if (card.querySelector('.map')) mapObserver.observe(card);
+      feed.appendChild(card); mapObserver.observe(card);
     }
   } catch (err) {
     console.error(err);
