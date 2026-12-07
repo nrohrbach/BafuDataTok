@@ -52,6 +52,7 @@
 </header>
 <div class="hint">scrollen · zufällige Umweltdaten</div>
 <div id="feed"></div>
+<div id="toast" style="position:fixed;left:12px;bottom:12px;z-index:30;max-width:90vw;font:12px/1.4 monospace;color:#ffd6d6;background:#400c;padding:6px 10px;border-radius:6px;display:none"></div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script>
@@ -353,6 +354,8 @@ const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird fü
   nawa:    { w: 20, make: async () => buildNawa(await nawaEntry()) },
   profile: { w: 15, make: async () => buildProfile(await profileEntry()) }
 };
+const ONLY = params.get('only');            // Debug: ?only=profile zeigt nur diesen Kartentyp
+if (ONLY && TYPES[ONLY]) for (const k of Object.keys(TYPES)) if (k !== ONLY) delete TYPES[k];
 async function nextCard() {
   let lastErr = null;
   for (let guard = 0; guard < 8; guard++) {
@@ -361,7 +364,11 @@ async function nextCard() {
     let r = Math.random() * keys.reduce((s, k) => s + TYPES[k].w, 0), key = keys[0];
     for (const k of keys) { r -= TYPES[k].w; if (r <= 0) { key = k; break; } }
     try { return await TYPES[key].make(); }
-    catch (e) { console.warn(`Kartentyp «${key}» deaktiviert:`, e); lastErr = e; delete TYPES[key]; }
+    catch (e) {
+      console.warn(`Kartentyp «${key}» deaktiviert:`, e); lastErr = e; delete TYPES[key];
+      const tb = document.getElementById('toast'); tb.style.display = 'block';
+      tb.textContent = (tb.textContent ? tb.textContent + '\n' : '') + `«${key}» deaktiviert: ${String(e.message).slice(0, 220)}`; tb.style.whiteSpace = 'pre-wrap';
+    }
   }
   throw lastErr || new Error('Keine Datenquelle verfügbar');
 }
