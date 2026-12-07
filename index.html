@@ -316,8 +316,6 @@ async function initMap(card) {
       map.addSource('qp', { type: 'geojson', lineMetrics: true, data: { type: 'FeatureCollection', features: [
         { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } },
         ...pts.map(p => ({ type: 'Feature', properties: { c: p.c }, geometry: { type: 'Point', coordinates: p.ll } })) ] } });
-      map.addLayer({ id: 'qp-casing', type: 'line', source: 'qp', filter: ['==', '$type', 'LineString'],
-        paint: { 'line-color': '#ffffff', 'line-width': 8, 'line-opacity': 0.9 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addLayer({ id: 'qp-line', type: 'line', source: 'qp', filter: ['==', '$type', 'LineString'],
         paint: gradient ? { 'line-gradient': gradient, 'line-width': 5 } : { 'line-color': '#d8232a', 'line-width': 5 },
         layout: { 'line-cap': 'round', 'line-join': 'round' } });
