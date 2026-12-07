@@ -155,7 +155,7 @@ async function hydroEntry() {
 let treeP = null;
 const loadTree = () => treeP ||= gql(`{ climate { climate {
     urban_tree_canopy_cover(where:{ language:{ _eq:"${lang}" } }, limit:3000) {
-      municipalityName canton municipalityType treeCanopyShareSettlementPct treeShadeShareSettlementPct summerDays } } } }`)
+      municipalityBfsNumber municipalityName canton municipalityType treeCanopyShareSettlementPct treeShadeShareSettlementPct summerDays } } } }`)
   .then(d => d.climate.climate.urban_tree_canopy_cover.filter(r => r.treeCanopyShareSettlementPct != null));
 async function treeEntry() {
   const rows = await loadTree();
@@ -238,6 +238,34 @@ async function profileEntry() {
   throw new Error('Keine Querprofile gefunden');
 }
 
+/* Gemeindegeometrie: swissBOUNDARIES3D (api3.geo.admin.ch). Der Layer ist zeitabhängig (ein Feature je Gemeinde und Jahr, z. B. 108 für Bern),
+   daher zuerst ohne Geometrie das aktuelle Feature bestimmen (is_current_jahr bzw. grösstes Jahr), dann nur dieses mit Geometrie laden. */
+const BOUNDARY_LAYER = 'ch.swisstopo.swissboundaries3d-gemeinde-flaeche.fill';
+const API3 = 'https://api3.geo.admin.ch/rest/services/api/MapServer';
+const geomCache = new Map();
+function municipalityGeometry(bfs) {
+  if (bfs == null) return Promise.resolve(null);
+  if (!geomCache.has(bfs)) geomCache.set(bfs, (async () => {
+    try {
+      const f = await (await fetch(`${API3}/find?layer=${BOUNDARY_LAYER}&searchField=gde_nr&searchText=${bfs}&contains=false&returnGeometry=false`)).json();
+      const res = (f.results || []).filter(r => r.attributes);
+      if (!res.length) return null;
+      const cur = res.filter(r => r.attributes.is_current_jahr === true || r.attributes.is_current_jahr === 'true');
+      const best = (cur.length ? cur : res).sort((a, b) => (b.attributes.jahr || 0) - (a.attributes.jahr || 0))[0];
+      const g = await (await fetch(`${API3}/${BOUNDARY_LAYER}/${encodeURIComponent(best.featureId ?? best.id)}?geometryFormat=geojson&sr=4326`)).json();
+      const geom = (g.feature || g).geometry;
+      return geom && /Polygon/.test(geom.type) ? geom : null;
+    } catch (e) { console.warn('Gemeindegeometrie nicht verfügbar:', e); return null; }
+  })());
+  return geomCache.get(bfs);
+}
+const outerRings = g => g.type === 'Polygon' ? [g.coordinates[0]] : g.coordinates.map(p => p[0]);
+function geomBounds(g) {
+  const b = new maplibregl.LngLatBounds();
+  for (const ring of outerRings(g)) for (const c of ring) b.extend(c);
+  return b;
+}
+
 /* Gemeinde → Koordinate über die swisstopo-Suche (nur für die Kartenposition) */
 async function geocodeMunicipality(name) {
   try {
@@ -281,6 +309,25 @@ async function initMap(card) {
     });
     return;
   }
+  if (card._geom) {                                    // Baumkronen: Gemeindegrenze hervorheben, Umgebung leicht abdunkeln
+    const g = await card._geom;
+    if (g && mapOf.has(card)) {
+      const draw = () => {
+        const before = map.getStyle().layers.find(l => l.type === 'symbol')?.id;   // Beschriftungen bleiben oben
+        const world = [[-180, -85], [180, -85], [180, 85], [-180, 85], [-180, -85]];
+        map.addSource('gem', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: g } });
+        map.addSource('gem-mask', { type: 'geojson', data: { type: 'Feature', properties: {},
+          geometry: { type: 'Polygon', coordinates: [world, ...outerRings(g)] } } });
+        map.addLayer({ id: 'gem-mask', type: 'fill', source: 'gem-mask', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.45 } }, before);
+        map.addLayer({ id: 'gem-fill', type: 'fill', source: 'gem', paint: { 'fill-color': '#d8232a', 'fill-opacity': 0.10 } }, before);
+        map.addLayer({ id: 'gem-line', type: 'line', source: 'gem', paint: { 'line-color': '#d8232a', 'line-width': 2.5 },
+          layout: { 'line-join': 'round' } }, before);
+        map.fitBounds(geomBounds(g), { padding: { top: 90, bottom: 340, left: 30, right: 30 }, maxZoom: 15, duration: 1600 });
+      };
+      map.isStyleLoaded() ? draw() : map.once('load', draw);
+      return;
+    }
+  }
   let c = card._center;
   if (c instanceof Promise) c = await c;
   if (!c || !mapOf.has(card)) return;
@@ -321,6 +368,7 @@ function buildHydro({ st, series }) {
 function buildTree({ row }) {
   const card = document.createElement('section'); card.className = 'card';
   card._center = geocodeMunicipality(row.municipalityName);
+  card._geom = municipalityGeometry(row.municipalityBfsNumber);
   card.innerHTML = `<div class="map"></div><div class="shade">
     <span class="theme">${t.treeTheme}</span>
     <h2>${esc(row.municipalityName)} <span style="font-weight:400;color:var(--muted)">${esc(row.canton)}</span></h2>
