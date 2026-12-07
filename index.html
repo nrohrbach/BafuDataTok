@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BAFU DataTok – Umweltdaten entdecken</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<style>
+  :root { --bg:#0e1116; --fg:#f3f5f7; --muted:#a9b2bd; --accent:#d8232a; --card:#161b22; --blue:#4aa3ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg);
+    font-family: Frutiger, "Segoe UI", system-ui, -apple-system, Arial, sans-serif; }
+  header { position:fixed; top:0; left:0; right:0; z-index:20; display:flex; align-items:center;
+    justify-content:space-between; padding:10px 14px; background:linear-gradient(#000a,#0000); pointer-events:none; }
+  header * { pointer-events:auto; }
+  header h1 { font-size:15px; margin:0; letter-spacing:.3px; }
+  header h1 span { color:var(--accent); }
+  .lang button { background:#0008; color:var(--fg); border:1px solid #fff3; border-radius:4px;
+    padding:3px 7px; font-size:12px; cursor:pointer; margin-left:3px; }
+  .lang button.on { background:var(--accent); border-color:var(--accent); }
+  #feed { height:100dvh; overflow-y:scroll; scroll-snap-type:y mandatory; scroll-behavior:smooth; }
+  .card { height:100dvh; scroll-snap-align:start; scroll-snap-stop:always; position:relative; background:var(--card); }
+  .map { position:absolute; inset:0; }
+  .shade { position:absolute; left:0; right:0; bottom:0; padding:64px 18px 26px;
+    background:linear-gradient(#0000, #000d 50%); z-index:5; pointer-events:none; }
+  .shade > * { pointer-events:auto; }
+  .theme { display:inline-block; font-size:11px; text-transform:uppercase; letter-spacing:.8px;
+    background:var(--accent); padding:2px 8px; border-radius:3px; margin-bottom:8px; }
+  .shade h2 { margin:0 0 6px; font-size:22px; line-height:1.2; }
+  .shade p { margin:0 0 10px; color:#dfe5ea; font-size:14px; line-height:1.4; }
+  .big { font-size:40px; font-weight:700; line-height:1; margin:4px 0 2px; }
+  .big small { font-size:16px; font-weight:400; color:var(--muted); margin-left:4px; }
+  .stats { display:flex; gap:18px; flex-wrap:wrap; margin:6px 0 8px; }
+  .stat b { display:block; font-size:18px; } .stat span { font-size:11px; color:var(--muted); }
+  svg.spark { width:100%; max-width:420px; height:54px; display:block; margin:4px 0 8px; }
+  .meta { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 14px; margin-bottom:12px; }
+  .actions a, .actions button { display:inline-block; background:#fff; color:#111; text-decoration:none; border:0;
+    border-radius:6px; padding:8px 13px; font-size:13px; font-weight:600; margin:0 8px 6px 0; cursor:pointer; }
+  .actions a.sec, .actions button.sec { background:#fff2; color:var(--fg); }
+  .hint { position:fixed; right:14px; top:50%; transform:translateY(-50%); z-index:15; font-size:11px;
+    color:var(--muted); writing-mode:vertical-rl; pointer-events:none; opacity:.8; }
+  .msg { height:100dvh; display:flex; align-items:center; justify-content:center; padding:30px; text-align:center;
+    color:var(--muted); scroll-snap-align:start; }
+  .msg code { color:var(--fg); background:#fff1; padding:1px 5px; border-radius:3px; word-break:break-all; }
+  .dot { width:18px; height:18px; border-radius:50%; background:var(--accent); border:3px solid #fff; box-shadow:0 0 0 6px #d8232a55; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span>BAFU</span> DataTok</h1>
+  <div class="lang" id="lang"></div>
+</header>
+<div class="hint">scrollen · zufällige Umweltdaten</div>
+<div id="feed"></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script>
+/* ================== Konfiguration ================== */
+const params = new URLSearchParams(location.search);
+const CONFIG = {
+  api: 'https://data.bafu.admin.ch/api',               // GraphQL, POST, CORS laut Doku erlaubt, keine Auth
+  basemapStyle: 'https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json',
+  swissBounds: [5.9, 45.8, 10.5, 47.85],
+  preload: 3,
+  hydroWindowHours: 72,       // Fenster für Stundenmittel (Daten erscheinen mit Verzögerung)
+  stationLimit: 1000,         // Doku: max. 10 000 Zeilen pro Abfrage; Rate-Limit 500 Req./5 Min. pro IP
+  portalUrl: 'https://data.bafu.admin.ch/'
+};
+
+/* ================== i18n ================== */
+const I18N = {
+  de: { riverTheme:'Wasser · Hydrologie', treeTheme:'Klima · Baumkronen', now:'Zuletzt', min:'Min 72 h', max:'Max 72 h',
+        station:'Messstation', river:'Gewässer', elev:'m ü. M.', open:'Auf der Datenplattform', next:'Nächste ▾',
+        W:'Wasserstand', Q:'Abfluss', WT:'Wassertemperatur', canopy:'Baumkronenbedeckung', shade:'inkl. Schatten',
+        summer:'Sommertage / Jahr', treeText:(n,c,p)=>`In ${n} (${c}) sind ${p} % der Siedlungsfläche von Baumkronen bedeckt.`,
+        treeSrc:'Quelle: WSL im Auftrag des BAFU, LiDAR swissSURFACE3D 2017–2024', err:'Datenplattform nicht erreichbar',
+        errHint:'Seite über http(s) ausliefern, nicht per file://' },
+  fr: { riverTheme:'Eau · Hydrologie', treeTheme:'Climat · Canopée', now:'Dernière valeur', min:'Min 72 h', max:'Max 72 h',
+        station:'Station', river:'Cours d’eau', elev:'m s.m.', open:'Sur la plateforme de données', next:'Suivant ▾',
+        W:'Niveau d’eau', Q:'Débit', WT:'Température de l’eau', canopy:'Couverture arborée', shade:'avec ombre',
+        summer:'Jours d’été / an', treeText:(n,c,p)=>`À ${n} (${c}), ${p} % des zones d’habitat sont couverts par la canopée.`,
+        treeSrc:'Source : WSL pour l’OFEV, LiDAR swissSURFACE3D 2017–2024', err:'Plateforme de données inaccessible',
+        errHint:'Servir la page via http(s), pas via file://' },
+  it: { riverTheme:'Acqua · Idrologia', treeTheme:'Clima · Chiome', now:'Ultimo valore', min:'Min 72 h', max:'Max 72 h',
+        station:'Stazione', river:'Corso d’acqua', elev:'m s.l.m.', open:'Sulla piattaforma dati', next:'Avanti ▾',
+        W:'Livello', Q:'Portata', WT:'Temperatura dell’acqua', canopy:'Copertura arborea', shade:'con ombra',
+        summer:'Giorni estivi / anno', treeText:(n,c,p)=>`A ${n} (${c}) il ${p} % delle aree insediative è coperto da chiome.`,
+        treeSrc:'Fonte: WSL su mandato dell’UFAM, LiDAR swissSURFACE3D 2017–2024', err:'Piattaforma dati non raggiungibile',
+        errHint:'Servire la pagina via http(s), non file://' },
+  en: { riverTheme:'Water · Hydrology', treeTheme:'Climate · Tree canopy', now:'Latest', min:'Min 72 h', max:'Max 72 h',
+        station:'Gauging station', river:'Water body', elev:'m a.s.l.', open:'On the data platform', next:'Next ▾',
+        W:'Water level', Q:'Discharge', WT:'Water temperature', canopy:'Tree canopy cover', shade:'incl. shade',
+        summer:'Summer days / year', treeText:(n,c,p)=>`In ${n} (${c}), ${p}% of the settlement area is covered by tree canopy.`,
+        treeSrc:'Source: WSL for FOEN, LiDAR swissSURFACE3D 2017–2024', err:'Data platform unreachable',
+        errHint:'Serve the page via http(s), not file://' }
+};
+const EXTRA = {
+  de:{ nawaTheme:'Wasser · Wasserqualität', profTheme:'Wasser · Flussvermessung', profile:'Querprofil', sampled:'Probe', range:'Höhenbereich', pts:'Messpunkte', width:'Breite', param:'Parameter', nawaSrc:'NAWA TREND – nationale Beobachtung Oberflächengewässerqualität' },
+  fr:{ nawaTheme:'Eau · Qualité de l’eau', profTheme:'Eau · Levé de cours d’eau', profile:'Profil en travers', sampled:'Échantillon', range:'Plage d’altitude', pts:'Points', width:'Largeur', param:'Paramètre', nawaSrc:'NAWA TREND – observation nationale de la qualité des eaux' },
+  it:{ nawaTheme:'Acqua · Qualità dell’acqua', profTheme:'Acqua · Rilievo fluviale', profile:'Profilo trasversale', sampled:'Campione', range:'Intervallo di quota', pts:'Punti', width:'Larghezza', param:'Parametro', nawaSrc:'NAWA TREND – osservazione nazionale della qualità delle acque' },
+  en:{ nawaTheme:'Water · Water quality', profTheme:'Water · River survey', profile:'Cross-section', sampled:'Sample', range:'Elevation range', pts:'Survey points', width:'Width', param:'Parameter', nawaSrc:'NAWA TREND – national surface water quality monitoring' }
+};
+const CSP = { de:'Nicht in der Claude-Vorschau öffnen (sie blockiert externe Hosts), sondern lokal oder auf GitHub Pages.',
+  fr:'Ne pas ouvrir dans l’aperçu Claude (hôtes externes bloqués), mais en local ou sur GitHub Pages.',
+  it:'Non aprire nell’anteprima di Claude (host esterni bloccati), ma in locale o su GitHub Pages.',
+  en:'Do not open in the Claude preview (it blocks external hosts); use localhost or GitHub Pages.' };
+for (const l in I18N) Object.assign(I18N[l], EXTRA[l], { errCsp: CSP[l] });
+let lang = (params.get('lang') || navigator.language || 'de').slice(0,2);
+if (!I18N[lang]) lang = 'de';
+const t = I18N[lang];
+const fmt = (v, d = 1) => Number(v).toLocaleString('de-CH', { maximumFractionDigits: d, minimumFractionDigits: 0 });
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ================== GraphQL ================== */
+async function gql(query, variables) {
+  const r = await fetch(CONFIG.api, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query, variables })
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}${r.status === 403 ? ' (Rate-Limit: 500 Anfragen / 5 Min.?)' : ''}`);
+  const j = await r.json();
+  if (j.errors) throw new Error(j.errors.map(e => e.message).join('; '));   // Fehler kommen auch bei HTTP 200
+  return j.data;
+}
+
+/* ---- Quelle 1: Hydrologische Beobachtungen (Felder laut Doku, Abfrage per Tool verifiziert) ---- */
+let stationsP = null;
+const loadStations = () => stationsP ||= gql(`{ water { observations {
+    stations(where:{ status:{ _eq:"Aufgebaut" } }, limit:${CONFIG.stationLimit}) {
+      no name riverName latitude longitude elevation } } } }`)
+  .then(d => d.water.observations.stations.filter(s => s.latitude && s.longitude));
+
+async function hydroEntry() {
+  for (let i = 0; i < 6; i++) {                       // Stationen ohne aktuelle Daten überspringen
+    const st = pick(await loadStations());
+    const from = new Date(Date.now() - CONFIG.hydroWindowHours * 3600e3).toISOString().slice(0, 19) + 'Z';
+    const d = await gql(`query($no:String!, $from:AWSDateTime!){ water{ observations{
+        data_1hour_mean(where:{ station:{ no:{ _eq:$no } }, timestamp:{ _gte:$from },
+                                parameterName:{ _in:["Q","W","WT"] } }, limit:400) {
+          timestamp parameterName value unitSymbol } } } }`, { no: st.no, from });
+    const rows = d.water.observations.data_1hour_mean;
+    if (!rows.length) continue;
+    const series = {};
+    for (const r of rows) (series[r.parameterName] ||= []).push(r);
+    for (const k in series) series[k].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    return { type: 'hydro', st, series };
+  }
+  throw new Error('Keine aktuellen Messdaten gefunden');
+}
+
+/* ---- Quelle 2: Baumkronenbedeckung – Pfad per Schema-Introspektion bestätigt:
+        climate { climate { urban_tree_canopy_cover(where, limit) { … } } } ---- */
+let treeP = null;
+const loadTree = () => treeP ||= gql(`{ climate { climate {
+    urban_tree_canopy_cover(where:{ language:{ _eq:"${lang}" } }, limit:3000) {
+      municipalityName canton municipalityType treeCanopyShareSettlementPct treeShadeShareSettlementPct summerDays } } } }`)
+  .then(d => d.climate.climate.urban_tree_canopy_cover.filter(r => r.treeCanopyShareSettlementPct != null));
+async function treeEntry() {
+  const rows = await loadTree();
+  return { type: 'tree', row: pick(rows) };
+}
+
+/* LV95 → WGS84 (swisstopo-Näherungsformeln, ~1 m genau) */
+function lv95ToWgs(a, b) {
+  if (!isFinite(a) || !isFinite(b)) return null;
+  const E = Math.max(a, b), N = Math.min(a, b);               // x/y-Konvention der Quelle ist unklar → über Wertebereich zuordnen
+  if (E < 2.4e6 || E > 2.9e6 || N < 1.0e6 || N > 1.4e6) return null;
+  const y = (E - 2600000) / 1e6, x = (N - 1200000) / 1e6;
+  const lon = (2.6779094 + 4.728982*y + 0.791484*y*x + 0.1306*y*x*x - 0.0436*y*y*y) * 100 / 36;
+  const lat = (16.9023892 + 3.238272*x - 0.270978*y*y - 0.002528*x*x - 0.0447*y*y*x - 0.0140*x*x*x) * 100 / 36;
+  return [lon, lat];
+}
+
+/* ---- Quelle 3: NAWA Trend (Wasserqualität) – Felder per Introspektion bestätigt ---- */
+let nawaStationsP = null, nawaParamsP = null;
+const loadNawaStations = () => nawaStationsP ||= gql(`{ water { nawa_trend {
+    stations(limit:500) { id name waterBodyName canton xCoordinateLv95 yCoordinateLv95 } } } }`)
+  .then(d => d.water.nawa_trend.stations
+    .map(s => ({ ...s, ll: lv95ToWgs(parseFloat(s.xCoordinateLv95), parseFloat(s.yCoordinateLv95)) }))
+    .filter(s => s.ll));
+const loadNawaParams = () => nawaParamsP ||= gql(`{ water { nawa_trend {
+    parameters(limit:3000) { parameterId germanDesignation frenchDesignation parameterGroup } } } }`)
+  .then(d => new Map(d.water.nawa_trend.parameters.map(p => [p.parameterId, p])));
+async function nawaEntry() {
+  const [stations, params] = [await loadNawaStations(), await loadNawaParams()];
+  for (let i = 0; i < 8; i++) {
+    const st = pick(stations);
+    const d = await gql(`query($id:String!){ water{ nawa_trend{
+        data(where:{ stationId:{ _eq:$id } }, limit:400) {
+          measuredParameter measuredValue unit samplingType nawaSamplingStartTs determinationLimit } } } }`, { id: st.id });
+    const rows = d.water.nawa_trend.data.filter(r => {
+      const v = parseFloat(r.measuredValue), lim = parseFloat(r.determinationLimit);
+      return isFinite(v) && v > 0 && (!isFinite(lim) || v >= lim);
+    });
+    if (!rows.length) continue;
+    const r = pick(rows), p = params.get(r.measuredParameter);
+    const name = p ? (lang === 'fr' ? p.frenchDesignation : p.germanDesignation) || p.germanDesignation : r.measuredParameter;
+    return { type: 'nawa', st, r, name, group: p?.parameterGroup };
+  }
+  throw new Error('Keine NAWA-Messwerte gefunden');
+}
+
+/* ---- Quelle 4: Flussvermessung – Querprofile (Stichprobe der ersten 3000 Benchmarks, Reihenfolge laut Doku undefiniert) ---- */
+let benchP = null;
+const loadBench = () => benchP ||= gql(`{ water { river_profile { benchmarks(limit:3000) { gwlNo riverName sectionName } } } }`)
+  .then(d => d.water.river_profile.benchmarks.filter(b => b.gwlNo && b.sectionName));
+async function profileEntry() {
+  const bench = await loadBench();
+  for (let i = 0; i < 8; i++) {
+    const b = pick(bench);
+    const d = await gql(`query($g:String!,$s:String!){ water{ river_profile{
+        cross_sections(where:{ gwlNo:{ _eq:$g }, sectionName:{ _eq:$s } }, limit:1000) {
+          gewissAddress crossDistance easting northing height surveyDate riverName sectionName } } } }`, { g: b.gwlNo, s: b.sectionName });
+    const groups = new Map();
+    for (const r of d.water.river_profile.cross_sections)
+      if (r.crossDistance != null && r.height != null) (groups.get(r.gewissAddress) || groups.set(r.gewissAddress, []).get(r.gewissAddress)).push(r);
+    const cands = [...groups.values()].filter(g => g.length >= 5);
+    if (!cands.length) continue;
+    const pts = pick(cands).sort((a, b2) => a.crossDistance - b2.crossDistance);
+    const ll = lv95ToWgs(pts[0].easting, pts[0].northing);
+    return { type: 'profile', pts, ll, river: pts[0].riverName || b.riverName, section: pts[0].sectionName };
+  }
+  throw new Error('Keine Querprofile gefunden');
+}
+
+/* Gemeinde → Koordinate über die swisstopo-Suche (nur für die Kartenposition) */
+async function geocodeMunicipality(name) {
+  try {
+    const u = `https://api3.geo.admin.ch/rest/services/api/SearchServer?type=locations&origins=gg25&limit=1&sr=4326&searchText=${encodeURIComponent(name)}`;
+    const j = await (await fetch(u)).json();
+    const a = j.results?.[0]?.attrs;
+    return a ? [a.lon, a.lat] : null;
+  } catch { return null; }
+}
+
+/* ================== Karten (lazy, mit Aufräumen) ================== */
+const feed = document.getElementById('feed');
+const mapOf = new WeakMap();
+const mapObserver = new IntersectionObserver(entries => {
+  for (const en of entries) {
+    const card = en.target;
+    if (en.isIntersecting && !mapOf.has(card)) initMap(card);
+    else if (!en.isIntersecting && mapOf.has(card)) { mapOf.get(card).remove(); mapOf.delete(card); }
+  }
+}, { root: feed, rootMargin: '100% 0px' });
+
+async function initMap(card) {
+  const el = card.querySelector('.map');
+  const map = new maplibregl.Map({ container: el, style: CONFIG.basemapStyle, attributionControl: { compact: true },
+    bounds: CONFIG.swissBounds, fitBoundsOptions: { padding: 20 }, cooperativeGestures: true });
+  mapOf.set(card, map);
+  let c = card._center;
+  if (c instanceof Promise) c = await c;
+  if (!c || !mapOf.has(card)) return;
+  const mark = document.createElement('div'); mark.className = 'dot';
+  new maplibregl.Marker({ element: mark }).setLngLat(c).addTo(map);
+  map.once('load', () => map.flyTo({ center: [c[0], c[1] - 0.02], zoom: 10.5, duration: 1600 }));   // leicht nach unten versetzt, Platz für Text
+}
+
+/* ================== Karten-DOM ================== */
+function spark(vals) {
+  if (vals.length < 2) return '';
+  const mn = Math.min(...vals), mx = Math.max(...vals), rng = (mx - mn) || 1;
+  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * 400).toFixed(1)},${(48 - (v - mn) / rng * 44).toFixed(1)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 400 52" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#4aa3ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+const PARAM_ORDER = ['Q', 'W', 'WT'];
+
+function buildHydro({ st, series }) {
+  const key = PARAM_ORDER.find(k => series[k]) ;
+  const s = series[key], vals = s.map(r => r.value), last = s.at(-1);
+  const other = PARAM_ORDER.filter(k => k !== key && series[k]).map(k => {
+    const l = series[k].at(-1); return `<div class="stat"><b>${fmt(l.value, k === 'WT' ? 1 : 2)} ${esc(l.unitSymbol)}</b><span>${t[k]}</span></div>`; }).join('');
+  const card = document.createElement('section'); card.className = 'card'; card._center = [st.longitude, st.latitude];
+  card.innerHTML = `<div class="map"></div><div class="shade">
+    <span class="theme">${t.riverTheme}</span>
+    <h2>${esc(st.riverName || st.name)}${st.riverName ? ' – ' + esc(st.name) : ''}</h2>
+    <div class="big">${fmt(last.value, key === 'WT' ? 1 : 2)}<small>${esc(last.unitSymbol)} · ${t[key]}</small></div>
+    ${spark(vals)}
+    <div class="stats">${other}
+      <div class="stat"><b>${fmt(Math.min(...vals), 2)}</b><span>${t.min}</span></div>
+      <div class="stat"><b>${fmt(Math.max(...vals), 2)}</b><span>${t.max}</span></div></div>
+    <div class="meta"><span>${t.station} ${esc(st.no)}</span>${st.elevation != null ? `<span>${fmt(st.elevation, 0)} ${t.elev}</span>` : ''}
+      <span>${t.now}: ${esc(last.timestamp.slice(0, 16).replace('T', ' '))} UTC</span></div>
+    <div class="actions"><a href="${CONFIG.portalUrl}dataproduct-water-observations" target="_blank" rel="noopener">${t.open}</a>
+      <button class="sec" data-next>${t.next}</button></div></div>`;
+  return card;
+}
+function buildTree({ row }) {
+  const card = document.createElement('section'); card.className = 'card';
+  card._center = geocodeMunicipality(row.municipalityName);
+  card.innerHTML = `<div class="map"></div><div class="shade">
+    <span class="theme">${t.treeTheme}</span>
+    <h2>${esc(row.municipalityName)} <span style="font-weight:400;color:var(--muted)">${esc(row.canton)}</span></h2>
+    <div class="big">${fmt(row.treeCanopyShareSettlementPct, 1)}<small>% ${t.canopy}</small></div>
+    <p>${esc(t.treeText(row.municipalityName, row.canton, fmt(row.treeCanopyShareSettlementPct, 1)))}</p>
+    <div class="stats">
+      ${row.treeShadeShareSettlementPct != null ? `<div class="stat"><b>${fmt(row.treeShadeShareSettlementPct, 1)} %</b><span>${t.canopy} ${t.shade}</span></div>` : ''}
+      ${row.summerDays != null ? `<div class="stat"><b>${fmt(row.summerDays, 1)}</b><span>${t.summer}</span></div>` : ''}</div>
+    <div class="meta"><span>${esc(row.municipalityType || '')}</span><span>${t.treeSrc}</span></div>
+    <div class="actions"><a href="${CONFIG.portalUrl}dataproduct-climate-urban-tree-canopy-cover" target="_blank" rel="noopener">${t.open}</a>
+      <button class="sec" data-next>${t.next}</button></div></div>`;
+  return card;
+}
+
+function profileSvg(pts) {
+  const xs = pts.map(p => p.crossDistance), hs = pts.map(p => p.height);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), h0 = Math.min(...hs), h1 = Math.max(...hs);
+  const X = v => ((v - x0) / ((x1 - x0) || 1) * 400).toFixed(1), Y = v => (50 - (v - h0) / ((h1 - h0) || 1) * 44).toFixed(1);
+  const line = pts.map(p => `${X(p.crossDistance)},${Y(p.height)}`).join(' ');
+  return `<svg class="spark" viewBox="0 0 400 54" preserveAspectRatio="none" style="height:70px">
+    <polygon points="0,54 ${line} 400,54" fill="#4aa3ff33"/><polyline points="${line}" fill="none" stroke="#4aa3ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+}
+function buildNawa({ st, r, name, group }) {
+  const card = document.createElement('section'); card.className = 'card'; card._center = st.ll;
+  const v = parseFloat(r.measuredValue);
+  card.innerHTML = `<div class="map"></div><div class="shade">
+    <span class="theme">${t.nawaTheme}</span>
+    <h2>${esc(st.waterBodyName || st.name)} <span style="font-weight:400;color:var(--muted)">${esc(st.canton || '')}</span></h2>
+    <div class="big">${fmt(v, 4)}<small>${esc(r.unit || '')}</small></div>
+    <p>${esc(name)}${group ? ' · ' + esc(group) : ''}</p>
+    <div class="meta"><span>${t.station}: ${esc(st.name)}</span>
+      ${r.nawaSamplingStartTs ? `<span>${t.sampled}: ${esc(String(r.nawaSamplingStartTs).slice(0, 10))}</span>` : ''}
+      ${r.samplingType ? `<span>${esc(r.samplingType)}</span>` : ''}<span>${t.nawaSrc}</span></div>
+    <div class="actions"><a href="${CONFIG.portalUrl}dataproduct-water-nawa-trend" target="_blank" rel="noopener">${t.open}</a>
+      <button class="sec" data-next>${t.next}</button></div></div>`;
+  return card;
+}
+function buildProfile({ pts, ll, river, section }) {
+  const card = document.createElement('section'); card.className = 'card'; card._center = ll;
+  const hs = pts.map(p => p.height), w = pts.at(-1).crossDistance - pts[0].crossDistance;
+  const date = pts[0].surveyDate ? String(pts[0].surveyDate).slice(0, 10) : '';
+  card.innerHTML = `<div class="map"></div><div class="shade">
+    <span class="theme">${t.profTheme}</span>
+    <h2>${esc(river || '')}${section ? ' – ' + esc(section) : ''}</h2>
+    ${profileSvg(pts)}
+    <div class="stats">
+      <div class="stat"><b>${fmt(w, 1)} m</b><span>${t.width}</span></div>
+      <div class="stat"><b>${fmt(Math.min(...hs), 1)}–${fmt(Math.max(...hs), 1)} ${t.elev}</b><span>${t.range}</span></div>
+      <div class="stat"><b>${pts.length}</b><span>${t.pts}</span></div></div>
+    <div class="meta"><span>${t.profile}</span>${date ? `<span>${esc(date)}</span>` : ''}</div>
+    <div class="actions"><a href="${CONFIG.portalUrl}dataproduct-water-river-profile" target="_blank" rel="noopener">${t.open}</a>
+      <button class="sec" data-next>${t.next}</button></div></div>`;
+  return card;
+}
+
+/* ================== Endlos-Feed ================== */
+let loading = false;
+const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird für die Sitzung deaktiviert
+  hydro:   { w: 40, make: async () => buildHydro(await hydroEntry()) },
+  tree:    { w: 25, make: async () => buildTree(await treeEntry()) },
+  nawa:    { w: 20, make: async () => buildNawa(await nawaEntry()) },
+  profile: { w: 15, make: async () => buildProfile(await profileEntry()) }
+};
+async function nextCard() {
+  let lastErr = null;
+  for (let guard = 0; guard < 8; guard++) {
+    const keys = Object.keys(TYPES);
+    if (!keys.length) break;
+    let r = Math.random() * keys.reduce((s, k) => s + TYPES[k].w, 0), key = keys[0];
+    for (const k of keys) { r -= TYPES[k].w; if (r <= 0) { key = k; break; } }
+    try { return await TYPES[key].make(); }
+    catch (e) { console.warn(`Kartentyp «${key}» deaktiviert:`, e); lastErr = e; delete TYPES[key]; }
+  }
+  throw lastErr || new Error('Keine Datenquelle verfügbar');
+}
+async function addCards(n = 1) {
+  if (loading) return; loading = true;
+  try {
+    for (let i = 0; i < n; i++) {
+      const card = await nextCard();
+      card.querySelector('[data-next]').onclick = () => card.nextElementSibling?.scrollIntoView();
+      feed.appendChild(card); mapObserver.observe(card);
+    }
+  } catch (err) {
+    console.error(err);
+    if (!feed.children.length) feed.innerHTML = `<div class="msg"><div><h2>${t.err}</h2>
+      <p><code>${esc(err.message || err)}</code></p><p style="font-size:12px">${t.errHint}${/Failed to fetch/.test(String(err.message)) ? ' · ' + t.errCsp : ''}</p></div></div>`;
+  } finally { loading = false; }
+}
+let ticking = false;
+feed.addEventListener('scroll', () => {
+  if (ticking) return; ticking = true;
+  requestAnimationFrame(() => {
+    ticking = false;
+    const idx = Math.round(feed.scrollTop / feed.clientHeight);
+    if (feed.children.length - idx <= CONFIG.preload) addCards(2);
+  });
+}, { passive: true });
+
+const langBox = document.getElementById('lang');
+['de','fr','it','en'].forEach(l => {
+  const b = document.createElement('button'); b.textContent = l.toUpperCase(); b.className = l === lang ? 'on' : '';
+  b.onclick = () => { params.set('lang', l); location.search = params.toString(); };
+  langBox.appendChild(b);
+});
+document.documentElement.lang = lang;
+addCards(CONFIG.preload + 1);
+</script>
+</body>
+</html>
