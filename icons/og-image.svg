@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2fa36b"/><stop offset="1" stop-color="#0f5c3a"/></linearGradient></defs>
+<rect width="1200" height="630" fill="url(#g)"/><path d="M0 0H780L470 630H0Z" fill="#fff"/>
+<g transform="translate(48 44) scale(1.35)"><path d="M0 0H128V88C128 126 98 146 64 162C30 146 0 126 0 88Z" fill="#dc0018"/>
+<path d="M52 26H76V52H102V76H76V102H52V76H26V52H52Z" fill="#fff"/></g>
+<text x="56" y="400" font-family="Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="92" fill="#0f2d1f">BAFU</text>
+<text x="56" y="498" font-family="Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="700" font-size="92" fill="#1f7a4d">DataTok</text>
+<text x="58" y="565" font-family="Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="34" fill="#3a4a42">Umweltdaten der Schweiz</text>
+<rect x="770" y="115" width="400" height="400" rx="84" fill="#fff" transform="translate(0 0)"/>
+<g transform="translate(970 315) scale(.98) translate(-254 -265)"><path d="M138 372C112 232 214 118 386 120C396 282 318 394 190 394C168 394 148 386 138 372Z" fill="#1f7a4d"/>
+<path d="M120 412C170 350 220 300 290 238" fill="none" stroke="#1f7a4d" stroke-width="16" stroke-linecap="round"/>
+<g fill="#fff"><ellipse cx="248" cy="318" rx="31" ry="24" transform="rotate(-20 248 318)"/><rect x="270" y="196" width="16" height="128" rx="3"/><path d="M286 196C300 236 340 244 350 280C328 268 304 262 286 250Z"/></g></g></svg>
