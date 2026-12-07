@@ -32,7 +32,14 @@
   .big small { font-size:16px; font-weight:400; color:var(--muted); margin-left:4px; }
   .stats { display:flex; gap:18px; flex-wrap:wrap; margin:6px 0 8px; }
   .stat b { display:block; font-size:18px; } .stat span { font-size:11px; color:var(--muted); }
-  svg.spark { width:100%; max-width:420px; height:54px; display:block; margin:4px 0 8px; }
+  .chart { position:relative; max-width:420px; margin:2px 0 6px; padding:12px 0; touch-action:pan-y; cursor:crosshair; user-select:none; -webkit-user-select:none; }
+  svg.spark { width:100%; height:62px; display:block; }
+  .chart .cur { position:absolute; top:8px; bottom:8px; width:1px; background:#fffa; display:none; pointer-events:none; }
+  .chart .dot { position:absolute; width:11px; height:11px; border-radius:50%; background:#fff; border:2px solid #4aa3ff; transform:translate(-50%,-50%); display:none; pointer-events:none; }
+  .chart .tip { position:absolute; bottom:calc(100% - 6px); transform:translateX(-50%); background:#000d; color:#fff; font-size:12px; padding:3px 8px;
+    border-radius:6px; white-space:nowrap; display:none; pointer-events:none; z-index:3; }
+  .legend { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); max-width:420px; margin:0 0 8px; }
+  .legend i { flex:1; height:8px; border-radius:4px; }
   .meta { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 14px; margin-bottom:12px; }
   .actions a, .actions button { display:inline-block; background:#fff; color:#111; text-decoration:none; border:0;
     border-radius:6px; padding:8px 13px; font-size:13px; font-weight:600; margin:0 8px 6px 0; cursor:pointer; }
@@ -231,8 +238,8 @@ async function profileEntry() {
     const cands = [...groups.values()].filter(g2 => g2.length >= 5);
     if (!cands.length) continue;
     const pts = pick(cands).sort((a, b2) => a.crossDistance - b2.crossDistance);
-    const line = pts.map(p => lv95ToWgs(p.easting, p.northing)).filter(Boolean);
-    const ll = line[0] || null;
+    const line = pts.map((p, i) => ({ ll: lv95ToWgs(p.easting, p.northing), h: p.height, i })).filter(p => p.ll);
+    const ll = line[0]?.ll || null;
     return { type: 'profile', pts, ll, line, river: pts[0].riverName, section: pts[0].sectionName };
   }
   throw new Error('Keine Querprofile gefunden');
@@ -292,20 +299,41 @@ async function initMap(card) {
   const map = new maplibregl.Map({ container: el, style: CONFIG.basemapStyle, attributionControl: { compact: true },
     bounds: CONFIG.swissBounds, fitBoundsOptions: { padding: 20 }, cooperativeGestures: true });
   mapOf.set(card, map);
-  if (card._line) {                                   // Querprofil: Linie zeichnen, auf Profil heranzoomen
+  if (card._line) {                                   // Querprofil: nach Höhe eingefärbte Linie, auf Profil heranzoomen
     map.once('load', () => {
-      const coords = card._line;
-      map.addSource('qp', { type: 'geojson', data: { type: 'FeatureCollection', features: [
+      const pts = card._line, coords = pts.map(p => p.ll);
+      const hs = pts.map(p => p.h), lo = Math.min(...hs), hi = Math.max(...hs);
+      pts.forEach(p => { p.c = rampColor((p.h - lo) / ((hi - lo) || 1)); });
+      // Fortschritt entlang der Linie (planar, Längenkorrektur cos(lat)) für line-gradient
+      const cos = Math.cos(coords[0][1] * Math.PI / 180);
+      const cum = [0];
+      for (let k = 1; k < coords.length; k++)
+        cum.push(cum[k - 1] + Math.hypot((coords[k][0] - coords[k - 1][0]) * cos, coords[k][1] - coords[k - 1][1]));
+      const total = cum.at(-1);
+      const stops = []; let last = -1;
+      if (total > 0) pts.forEach((p, k) => { const f = k === 0 ? 0 : k === pts.length - 1 ? 1 : cum[k] / total; if (f > last) { stops.push(f, p.c); last = f; } });
+      const gradient = stops.length >= 4 ? ['interpolate', ['linear'], ['line-progress'], ...stops] : null;
+      map.addSource('qp', { type: 'geojson', lineMetrics: true, data: { type: 'FeatureCollection', features: [
         { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } },
-        ...coords.map(c => ({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: c } })) ] } });
+        ...pts.map(p => ({ type: 'Feature', properties: { c: p.c }, geometry: { type: 'Point', coordinates: p.ll } })) ] } });
       map.addLayer({ id: 'qp-casing', type: 'line', source: 'qp', filter: ['==', '$type', 'LineString'],
-        paint: { 'line-color': '#ffffff', 'line-width': 7, 'line-opacity': 0.9 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+        paint: { 'line-color': '#ffffff', 'line-width': 8, 'line-opacity': 0.9 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addLayer({ id: 'qp-line', type: 'line', source: 'qp', filter: ['==', '$type', 'LineString'],
-        paint: { 'line-color': '#d8232a', 'line-width': 4 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+        paint: gradient ? { 'line-gradient': gradient, 'line-width': 5 } : { 'line-color': '#d8232a', 'line-width': 5 },
+        layout: { 'line-cap': 'round', 'line-join': 'round' } });
       map.addLayer({ id: 'qp-pts', type: 'circle', source: 'qp', filter: ['==', '$type', 'Point'],
-        paint: { 'circle-radius': 3, 'circle-color': '#fff', 'circle-stroke-color': '#d8232a', 'circle-stroke-width': 1.5 } });
+        paint: { 'circle-radius': 4, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1.5 } });
+      // Hervorhebung des Punkts, der im Diagramm gerade berührt/überfahren wird
+      map.addSource('qp-hl', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+      map.addLayer({ id: 'qp-hl', type: 'circle', source: 'qp-hl',
+        paint: { 'circle-radius': 9, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#111111', 'circle-stroke-width': 3 } });
+      card._hl = i => {
+        const p = i == null ? null : pts.find(q => q.i === i);
+        const src = map.getSource('qp-hl'); if (!src) return;
+        src.setData({ type: 'FeatureCollection', features: p ? [{ type: 'Feature', properties: { c: p.c }, geometry: { type: 'Point', coordinates: p.ll } }] : [] });
+      };
       const b = coords.reduce((bb, c) => bb.extend(c), new maplibregl.LngLatBounds(coords[0], coords[0]));
-      map.fitBounds(b, { padding: { top: 90, bottom: 320, left: 40, right: 40 }, maxZoom: 18.5, duration: 1800 });
+      map.fitBounds(b, { padding: { top: 90, bottom: 360, left: 40, right: 40 }, maxZoom: 18.5, duration: 1800 });
     });
     return;
   }
@@ -337,11 +365,62 @@ async function initMap(card) {
 }
 
 /* ================== Karten-DOM ================== */
-function spark(vals) {
-  if (vals.length < 2) return '';
-  const mn = Math.min(...vals), mx = Math.max(...vals), rng = (mx - mn) || 1;
-  const pts = vals.map((v, i) => `${(i / (vals.length - 1) * 400).toFixed(1)},${(48 - (v - mn) / rng * 44).toFixed(1)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 400 52" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="#4aa3ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+/* Farbverlauf für Höhen (Viridis-artig: tief = dunkelviolett, hoch = gelb) */
+const RAMP = ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'];
+const hex2rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+function rampColor(f) {
+  f = Math.min(1, Math.max(0, isFinite(f) ? f : 0));
+  const p = f * (RAMP.length - 1), i = Math.min(Math.floor(p), RAMP.length - 2), u = p - i;
+  const a = hex2rgb(RAMP[i]), b = hex2rgb(RAMP[i + 1]);
+  return '#' + a.map((v, k) => Math.round(v + (b[k] - v) * u).toString(16).padStart(2, '0')).join('');
+}
+const rampLegend = (lo, hi) => `<div class="legend"><span>${fmt(lo, 1)}</span><i style="background:linear-gradient(90deg,${RAMP.join(',')})"></i><span>${fmt(hi, 1)} ${t.elev}</span></div>`;
+
+/* Liniendiagramm mit Tooltip (Maus: Hover, Touch: Wischen). Daten je Diagramm in `charts`, Verdrahtung in wireCharts(). */
+const charts = new Map(); let chartSeq = 0;
+function lineChart({ xs, ys, tip, colorByY = false, onHover = null }) {
+  if (xs.length < 2) return '';
+  const id = 'c' + (++chartSeq);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const fx = xs.map(x => (x - x0) / ((x1 - x0) || 1));
+  const fy = ys.map(y => 50 - (y - y0) / ((y1 - y0) || 1) * 44);
+  const pts = fx.map((f, i) => `${(f * 400).toFixed(1)},${fy[i].toFixed(1)}`).join(' ');
+  charts.set(id, { fx, fy, tips: ys.map((y, i) => tip(i)), onHover });
+  const grad = colorByY ? `<defs><linearGradient id="g${id}" gradientUnits="userSpaceOnUse" x1="0" y1="50" x2="0" y2="6">${
+    RAMP.map((c, i) => `<stop offset="${i / (RAMP.length - 1)}" stop-color="${c}"/>`).join('')}</linearGradient></defs>` : '';
+  return `<div class="chart" data-cid="${id}"><svg class="spark" viewBox="0 0 400 54" preserveAspectRatio="none">${grad}
+    <polygon points="0,54 ${pts} 400,54" fill="#ffffff1a"/>
+    <polyline points="${pts}" fill="none" stroke="${colorByY ? `url(#g${id})` : '#4aa3ff'}" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>
+    <i class="cur"></i><i class="dot"></i><div class="tip"></div></div>`;
+}
+function wireCharts(card) {
+  card.querySelectorAll('.chart').forEach(el => {
+    const d = charts.get(el.dataset.cid); if (!d) return;
+    const cur = el.querySelector('.cur'), dot = el.querySelector('.dot'), tip = el.querySelector('.tip'), svg = el.querySelector('svg');
+    let timer = null;
+    const show = e => {
+      clearTimeout(timer);
+      const r = el.getBoundingClientRect();
+      const f = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+      let i = 0, best = Infinity;
+      for (let k = 0; k < d.fx.length; k++) { const dd = Math.abs(d.fx[k] - f); if (dd < best) { best = dd; i = k; } }
+      const x = d.fx[i] * r.width;
+      cur.style.display = dot.style.display = tip.style.display = 'block';
+      cur.style.left = dot.style.left = x + 'px';
+      dot.style.top = (svg.offsetTop + d.fy[i] / 54 * svg.clientHeight) + 'px';
+      tip.textContent = d.tips[i];
+      const w = tip.offsetWidth;
+      tip.style.left = Math.min(r.width - w / 2, Math.max(w / 2, x)) + 'px';
+      d.onHover && d.onHover(i);
+    };
+    const hide = delay => { clearTimeout(timer); timer = setTimeout(() => {
+      cur.style.display = dot.style.display = tip.style.display = 'none'; d.onHover && d.onHover(null); }, delay); };
+    el.addEventListener('pointerdown', show);
+    el.addEventListener('pointermove', show);
+    el.addEventListener('pointerup', e => hide(e.pointerType === 'mouse' ? 0 : 1500));
+    el.addEventListener('pointerleave', e => hide(e.pointerType === 'mouse' ? 0 : 1500));
+    el.addEventListener('pointercancel', () => hide(300));
+  });
 }
 const PARAM_ORDER = ['Q', 'W', 'WT'];
 
@@ -355,7 +434,8 @@ function buildHydro({ st, series }) {
     <span class="theme">${t.riverTheme}</span>
     <h2>${esc(st.riverName || st.name)}${st.riverName ? ' – ' + esc(st.name) : ''}</h2>
     <div class="big">${fmt(last.value, key === 'WT' ? 1 : 2)}<small>${esc(last.unitSymbol)} · ${t[key]}</small></div>
-    ${spark(vals)}
+    ${lineChart({ xs: s.map(r => Date.parse(r.timestamp)), ys: vals,
+        tip: i => `${fmt(s[i].value, key === 'WT' ? 1 : 2)} ${s[i].unitSymbol} · ${new Date(s[i].timestamp).toLocaleString(lang === 'de' ? 'de-CH' : lang, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` })}
     <div class="stats">${other}
       <div class="stat"><b>${fmt(Math.min(...vals), 2)}</b><span>${t.min}</span></div>
       <div class="stat"><b>${fmt(Math.max(...vals), 2)}</b><span>${t.max}</span></div></div>
@@ -383,14 +463,6 @@ function buildTree({ row }) {
   return card;
 }
 
-function profileSvg(pts) {
-  const xs = pts.map(p => p.crossDistance), hs = pts.map(p => p.height);
-  const x0 = Math.min(...xs), x1 = Math.max(...xs), h0 = Math.min(...hs), h1 = Math.max(...hs);
-  const X = v => ((v - x0) / ((x1 - x0) || 1) * 400).toFixed(1), Y = v => (50 - (v - h0) / ((h1 - h0) || 1) * 44).toFixed(1);
-  const line = pts.map(p => `${X(p.crossDistance)},${Y(p.height)}`).join(' ');
-  return `<svg class="spark" viewBox="0 0 400 54" preserveAspectRatio="none" style="height:70px">
-    <polygon points="0,54 ${line} 400,54" fill="#4aa3ff33"/><polyline points="${line}" fill="none" stroke="#4aa3ff" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
-}
 function buildNawa({ st, r, name, group }) {
   const card = document.createElement('section'); card.className = 'card'; card._center = st.ll;
   const v = parseFloat(r.measuredValue);
@@ -409,11 +481,14 @@ function buildNawa({ st, r, name, group }) {
 function buildProfile({ pts, ll, line, river, section }) {
   const card = document.createElement('section'); card.className = 'card'; card._center = ll; card._line = line.length >= 2 ? line : null;
   const hs = pts.map(p => p.height), w = pts.at(-1).crossDistance - pts[0].crossDistance;
+  const d0 = pts[0].crossDistance, hMin = Math.min(...hs), hMax = Math.max(...hs);
   const date = pts[0].surveyDate ? String(pts[0].surveyDate).slice(0, 10) : '';
   card.innerHTML = `<div class="map"></div><div class="shade">
     <span class="theme">${t.profTheme}</span>
     <h2>${esc(river || '')}${section ? ' – ' + esc(section) : ''}</h2>
-    ${profileSvg(pts)}
+    ${lineChart({ xs: pts.map(p => p.crossDistance), ys: hs, colorByY: true, onHover: i => card._hl && card._hl(i),
+        tip: i => `${fmt(hs[i], 2)} ${t.elev} · ${fmt(pts[i].crossDistance - d0, 1)} m` })}
+    ${rampLegend(hMin, hMax)}
     <div class="stats">
       <div class="stat"><b>${fmt(w, 1)} m</b><span>${t.width}</span></div>
       <div class="stat"><b>${fmt(Math.min(...hs), 1)}–${fmt(Math.max(...hs), 1)} ${t.elev}</b><span>${t.range}</span></div>
@@ -456,6 +531,7 @@ async function addCards(n = 1) {
     for (let i = 0; i < n; i++) {
       const card = await nextCard();
       card.querySelector('[data-next]').onclick = () => card.nextElementSibling?.scrollIntoView();
+      wireCharts(card);
       feed.appendChild(card); mapObserver.observe(card);
     }
   } catch (err) {
