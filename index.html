@@ -20,10 +20,7 @@
   .lang button.on { background:var(--accent); border-color:var(--accent); }
   #feed { height:100dvh; overflow-y:scroll; scroll-snap-type:y mandatory; scroll-behavior:smooth; }
   .card { height:100dvh; scroll-snap-align:start; scroll-snap-stop:always; position:relative; background:var(--card); }
-  .map { position:absolute; inset:0; background:#11161d; }
-  .maplibregl-ctrl-attrib { background:#0b0e12aa !important; color:#aeb9c6 !important; }
-  .maplibregl-ctrl-attrib a { color:#aeb9c6 !important; }
-  .maplibregl-ctrl-attrib-button { filter: invert(.8); }
+  .map { position:absolute; inset:0; }
   .shade { position:absolute; left:0; right:0; bottom:0; padding:64px 18px 26px;
     background:linear-gradient(#0000, #000d 50%); z-index:5; pointer-events:none; }
   .shade > * { pointer-events:auto; }
@@ -248,42 +245,11 @@ const mapObserver = new IntersectionObserver(entries => {
   }
 }, { root: feed, rootMargin: '100% 0px' });
 
-/* ---- Dunkle Variante der swisstopo-Basemap: der offizielle Light-Style wird nach dem Laden zur Laufzeit umgefärbt.
-        Layer-IDs stammen aus ch.swisstopo.lightbasemap.vt; unbekannte Layer werden nach Typ abgedunkelt,
-        fehlende IDs ignoriert (try/catch) → robust gegen Änderungen am Style. ---- */
-const DARK = {
-  bg:'#11161d', water:'#17324a', waterLine:'#2a5a85', land:'#171f1d', park:'#1a2a21', building:'#222a34',
-  construct:'#1e252e', roadFill:'#313b48', roadCasing:'#0b0e12', boundary:'#3b4656', label:'#aeb9c6', halo:'#11161d', waterLabel:'#6fa8d6'
-};
-const HIDE = new Set(['hillshade_grey','hillshade_yellow','scree_z17','scree_z15','scree_z13','scree_z11','pattern_landcover','hazard',
-  'contour_line','contour_line_blue','contour_line_pt','hachure','spot_elevation','poi_rank1','poi_rank2','peaks_rank2','road_number',
-  'aerodrome_label','area_name_massif_label','landuse_parking','landuse_parking_outline','aeroway_polygon_fill','aeroway_polygon_casing']);
-const FILL = { background:DARK.bg, landcover:DARK.land, landuse:DARK.land, water:DARK.water, construct:DARK.construct, building:DARK.building };
-const LINE = { landcover_casing:DARK.land, landuse_outline:DARK.land, water_line:DARK.waterLine, water_outline:DARK.waterLine,
-  water_line_intermittent:DARK.waterLine, park:DARK.park, boundary:DARK.boundary, boundary_disputed:DARK.boundary,
-  construct_line:DARK.construct, building_casing:DARK.building, building_ln:DARK.building };
-function darkenMap(map) {
-  for (const l of map.getStyle().layers) {
-    const set = (k, v) => { try { map.setPaintProperty(l.id, k, v); } catch (e) { /* Eigenschaft nicht vorhanden */ } };
-    if (HIDE.has(l.id)) { map.setLayoutProperty(l.id, 'visibility', 'none'); continue; }
-    if (l.type === 'background') set('background-color', DARK.bg);
-    else if (l.type === 'fill') set('fill-color', FILL[l.id] || DARK.land);
-    else if (l.type === 'line') {
-      const road = /road|^l[12]_|tunnel|path|public_transport|pedestrian/.test(l.id);
-      set('line-color', LINE[l.id] || (road ? (/casing/.test(l.id) ? DARK.roadCasing : DARK.roadFill) : DARK.boundary));
-    } else if (l.type === 'symbol') {
-      const wet = /water|glacier/.test(l.id);
-      set('text-color', wet ? DARK.waterLabel : DARK.label); set('text-halo-color', DARK.halo);
-    }
-  }
-}
-
 async function initMap(card) {
   const el = card.querySelector('.map');
   const map = new maplibregl.Map({ container: el, style: CONFIG.basemapStyle, attributionControl: { compact: true },
     bounds: CONFIG.swissBounds, fitBoundsOptions: { padding: 20 }, cooperativeGestures: true });
   mapOf.set(card, map);
-  map.on('load', () => darkenMap(map));
   let c = card._center;
   if (c instanceof Promise) c = await c;
   if (!c || !mapOf.has(card)) return;
