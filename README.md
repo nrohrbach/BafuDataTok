@@ -58,3 +58,7 @@ Nicht per `file://` und nicht in der Claude-Vorschau öffnen: Dessen Content Sec
 - Querprofil-Linie nach Höhe einfärben.
 - Hydro: Vergleich mit Jahresmittel (`data_1year_mean`).
 - Kartentyp-Gewichte anpassen (aktuell Hydro 40 %, Baumkronen 25 %, NAWA 20 %, Flussvermessung 15 %).
+
+## Als App installieren (PWA)
+
+DataTok ist eine Progressive Web App: Auf dem Handy im Browser öffnen und «Zum Home-Bildschirm hinzufügen» (iOS: Teilen-Menü; Android/Chrome: Installieren). Das Icon zeigt ein Blatt mit Note (Umwelt + Feed) in Bundesrot mit Schweizerkreuz-Marke (`icons/icon.svg`). Der Service Worker (`sw.js`) hält nur die App-Hülle offline bereit; Daten und Kartenkacheln kommen immer live.

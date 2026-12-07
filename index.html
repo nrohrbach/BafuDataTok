@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>BAFU DataTok – Umweltdaten entdecken</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#dc0018">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DataTok">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
   :root { --bg:#0e1116; --fg:#f3f5f7; --muted:#a9b2bd; --accent:#d8232a; --card:#161b22; --blue:#4aa3ff; }
@@ -556,6 +563,8 @@ const langBox = document.getElementById('lang');
 });
 document.documentElement.lang = lang;
 addCards(CONFIG.preload + 1);
+if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>
 </body>
 </html>

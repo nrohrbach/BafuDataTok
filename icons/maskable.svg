@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#dc0018"/><g transform="translate(256 256) scale(.78) translate(-256 -256)">
+  
+  <!-- Blatt -->
+  <path d="M138 372C112 232 214 118 386 120C396 282 318 394 190 394C168 394 148 386 138 372Z" fill="#fff"/>
+  <!-- Blattader -->
+  <path d="M120 412C170 350 220 300 290 238" fill="none" stroke="#fff" stroke-width="14" stroke-linecap="round"/>
+  <!-- Ton (Achtelnote) im Blatt -->
+  <g fill="#dc0018">
+    <ellipse cx="248" cy="318" rx="31" ry="24" transform="rotate(-20 248 318)"/>
+    <rect x="270" y="196" width="16" height="128" rx="3"/>
+    <path d="M286 196C300 236 340 244 350 280C328 268 304 262 286 250Z"/>
+  </g>
+  <!-- Schweizerkreuz-Marke -->
+  <g fill="#fff">
+    <rect x="372" y="338" width="64" height="64" rx="8"/>
+  </g>
+  <g fill="#dc0018">
+    <rect x="398" y="350" width="12" height="40"/><rect x="384" y="364" width="40" height="12"/>
+  </g>
+</g></svg>
