@@ -1,19 +1,30 @@
 # BAFU DataTok
 
-Endloser Feed mit zufälligen Umweltdaten der [BAFU Datenplattform](https://data.bafu.admin.ch/) – inspiriert von WikiTok.
-Statische Single-Page-App (`index.html`), keine Build-Schritte, kein Tracking.
+Endloser Feed mit zufälligen Umweltdaten der [BAFU Datenplattform](https://data.bafu.admin.ch/), inspiriert von WikiTok.
+Statische Single-Page-App (`index.html`), kein Build, kein Tracking, keine Personalisierung. Hobbyprojekt.
+
+Live: https://nrohrbach.github.io/BafuDataTok/
 
 ## Kartentypen
 
-| Typ | Quelle (GraphQL) |
-|---|---|
-| Hydrologische Messstation (Verlauf 72 h) | `water.observations.stations`, `data_1hour_mean` |
-| Baumkronenbedeckung pro Gemeinde | `climate.climate.urban_tree_canopy_cover` |
-| NAWA Trend (Wasserqualität) | `water.nawa_trend.stations/data/parameters` |
-| Flussvermessung (Querprofil) | `water.river_profile.benchmarks/cross_sections` |
+| Typ | Inhalt | Quelle (GraphQL) |
+|---|---|---|
+| Hydro | Messstation mit Verlauf der letzten 72 h (Abfluss, Pegel oder Wassertemperatur), Min/Max | `water.observations.stations`, `data_1hour_mean` |
+| Baumkronen | Gemeinde mit Baumkronenbedeckung, Schattenanteil, Sommertagen | `climate.climate.urban_tree_canopy_cover` |
+| NAWA | Messstation mit einem Messwert (z. B. Pestizid) über der Bestimmungsgrenze | `water.nawa_trend.stations`, `data`, `parameters` |
+| Flussvermessung | Querprofil als Höhenkurve; auf der Karte als Linie mit Messpunkten, Zoom bis 18.5 | `water.river_profile.*` |
 
-API: `POST https://data.bafu.admin.ch/api` (ohne Authentifizierung; Rate-Limit laut Doku 500 Anfragen / 5 Min. pro IP, max. 10 000 Zeilen pro Abfrage).
-Basemap: swisstopo Vector Tiles. Gemeindepositionen: swisstopo-Suche (`api3.geo.admin.ch`).
+Basemap: swisstopo Vector Tiles (Light-Style). Gemeindepositionen: swisstopo-Suche (`api3.geo.admin.ch`).
+Mehrsprachig: `?lang=de|fr|it|en`.
+
+## API-Hinweise (aus der Praxis)
+
+- Endpunkt: `POST https://data.bafu.admin.ch/api` (GraphQL, ohne Authentifizierung, CORS erlaubt). Fehler stehen auch bei HTTP 200 im Feld `errors`.
+- Limits: max. 10 000 Zeilen pro Abfrage (Überschreitung wird abgelehnt), Rate-Limit 500 Anfragen / 5 Min. pro IP (Überschreitung: HTTP 403). Reihenfolge der Ergebnisse ist undefiniert.
+- Der String-Filter kennt nur `_eq`, `_neq`, `_in`, `_nin`, `_is_null`, `_startswith` (kein `_gte`).
+- **Pflichtfilter:** Alle `river_profile`-Tabellen verlangen mindestens einen Filter auf `gwl_no`. Gewässernummern werden deshalb mit `gwlNo: { _is_null: false }` gelistet. Mehrere Tabellen werden der Reihe nach probiert (`benchmarks`, `special_objects`, `longitudinal_profiles`, `cross_sections`).
+- Die Tabellenpfade haben die Form `namespace { kategorie { tabelle } }`, z. B. `climate { climate { urban_tree_canopy_cover } }`. Schema-Übersicht per Introspektion im [GraphiQL Explorer](https://data.bafu.admin.ch/graphiql).
+- LV95-Koordinaten (NAWA, Flussprofile) werden mit den swisstopo-Näherungsformeln nach WGS84 umgerechnet; welche Achse Ost bzw. Nord ist, wird über den Wertebereich bestimmt.
 
 ## Lokal starten
 
@@ -21,12 +32,22 @@ Basemap: swisstopo Vector Tiles. Gemeindepositionen: swisstopo-Suche (`api3.geo.
 python3 -m http.server 8000   # dann http://localhost:8000
 ```
 
-Nicht per `file://` und nicht in der Claude-Vorschau öffnen (blockiert externe Hosts).
+Nicht per `file://` und nicht in der Claude-Vorschau öffnen: Dessen Content Security Policy blockiert externe Hosts (BAFU-API, swisstopo).
 
-Parameter: `?lang=de|fr|it|en`
+## Fehlersuche
 
-## Offene Punkte
+- Ein Kartentyp mit Fehler wird für die Sitzung deaktiviert. Der Grund erscheint als roter Hinweis unten links und in der Konsole.
+- `?only=profile` (oder `hydro`, `tree`, `nawa`) zeigt nur diesen Kartentyp.
 
-- Lärm (`noise.*`): Bedeutung der Float-Felder (Anzahl vs. Anteil) zu klären.
-- Flussprofile: Stichprobe der ersten 3000 Benchmarks (Reihenfolge laut Doku undefiniert).
-- Design nach CI/CD Bund, Hosting auf BAFU-Infrastruktur.
+## Entscheide und Verworfenes
+
+- **Lärm, NIS-Umfrage, Ökoinventar** wurden probeweise ergänzt und wieder entfernt: Die Inhalte taugen nicht als Feed-Karten, und Karten ohne Basemap passen nicht zum Rest (Revert in `fefe207`). Lärm-Agglomerationen bräuchten Klarheit, ob `residentsAboveLimit*` Anzahl oder Anteil ist.
+- **Dunkle Basemap** (Laufzeit-Umfärbung des swisstopo-Styles) wurde probiert und zurückgenommen (Revert in `4d2a3c1`); die helle Variante gefällt besser.
+- Kein Bundes-CI/CD (Hobbyprojekt).
+
+## Offene Ideen
+
+- Orthofoto (swisstopo-WMTS) als Hintergrund für Querprofil-Karten.
+- Querprofil-Linie nach Höhe einfärben.
+- Hydro: Vergleich mit Jahresmittel (`data_1year_mean`).
+- Kartentyp-Gewichte anpassen (aktuell Hydro 40 %, Baumkronen 25 %, NAWA 20 %, Flussvermessung 15 %).
