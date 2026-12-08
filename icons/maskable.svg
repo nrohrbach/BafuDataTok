@@ -1,8 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3bb07a"/><stop offset="1" stop-color="#0f5c3a"/></linearGradient></defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#3bb07a"/><stop offset="1" stop-color="#0f5c3a"/></linearGradient>
+<mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512"><rect width="512" height="512" fill="#fff"/>
+<g fill="#000" transform="translate(0 0)"><ellipse cx="248" cy="318" rx="31" ry="24" transform="rotate(-20 248 318)"/><rect x="270" y="196" width="16" height="128" rx="3"/><path d="M286 196C300 236 340 244 350 280C328 268 304 262 286 250Z"/></g></mask></defs>
 <rect width="512" height="512" fill="url(#g)"/><path d="M0 0H390L0 425Z" fill="#fff"/>
 <g transform="translate(256 256) scale(0.8) translate(-256 -256)"><g transform="translate(62 66)"><path d="M0 0H128V88C128 126 98 146 64 162C30 146 0 126 0 88Z" fill="#dc0018"/>
 <path d="M52 26H76V52H102V76H76V102H52V76H26V52H52Z" fill="#fff"/></g>
-<rect x="236" y="212" width="236" height="236" rx="54" fill="#fff"/>
-<g transform="translate(352 334) scale(.56) translate(-254 -265)"><path d="M138 372C112 232 214 118 386 120C396 282 318 394 190 394C168 394 148 386 138 372Z" fill="#1f7a4d"/>
-<path d="M120 412C170 350 220 300 290 238" fill="none" stroke="#1f7a4d" stroke-width="16" stroke-linecap="round"/>
-<g fill="#fff"><ellipse cx="248" cy="318" rx="31" ry="24" transform="rotate(-20 248 318)"/><rect x="270" y="196" width="16" height="128" rx="3"/><path d="M286 196C300 236 340 244 350 280C328 268 304 262 286 250Z"/></g></g></g></svg>
+<g transform="translate(412 236) scale(1.1) translate(-50 -40)"><path d="M50 4C50 4 16 42 16 64a34 34 0 0 0 68 0C84 42 50 4 50 4Z" fill="#fff"/></g>
+<g transform="translate(302 338) scale(1.05) translate(-45 -45)"><g fill="none" stroke="#fff" stroke-width="9" stroke-linecap="round"><path d="M6 36H58a13 13 0 1 0-13-13"/><path d="M6 56H80a13 13 0 1 1-13 13"/><path d="M6 76H46"/></g></g>
+<g transform="translate(414 396) scale(.38) translate(-254 -265)"><g mask="url(#m)"><path d="M138 372C112 232 214 118 386 120C396 282 318 394 190 394C168 394 148 386 138 372Z" fill="#fff"/>
+<path d="M120 412C170 350 220 300 290 238" fill="none" stroke="#fff" stroke-width="18" stroke-linecap="round"/></g></g></g></svg>
