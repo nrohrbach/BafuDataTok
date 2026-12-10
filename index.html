@@ -19,6 +19,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DataTok">
+<link rel="preconnect" href="https://data.bafu.admin.ch" crossorigin>
+<link rel="preconnect" href="https://vectortiles.geo.admin.ch" crossorigin>
+<link rel="preconnect" href="https://unpkg.com" crossorigin>
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
   :root { --bg:#0e1116; --fg:#f3f5f7; --muted:#a9b2bd; --accent:#d8232a; --card:#161b22; --blue:#4aa3ff; }
@@ -76,7 +79,7 @@
 <div id="feed"></div>
 <div id="toast" style="position:fixed;left:12px;bottom:12px;z-index:30;max-width:90vw;font:12px/1.4 monospace;color:#ffd6d6;background:#400c;padding:6px 10px;border-radius:6px;display:none"></div>
 
-<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
 <script>
 /* ================== Konfiguration ================== */
 const params = new URLSearchParams(location.search);
@@ -148,11 +151,18 @@ async function gql(query, variables) {
 }
 
 /* ---- Quelle 1: Hydrologische Beobachtungen (Felder laut Doku, Abfrage per Tool verifiziert) ---- */
+/* Statische Listen (Stationen, Gemeinden, Gewässernummern) 24 h im localStorage halten → ab dem zweiten Start keine grossen Abfragen */
+async function cached(key, fn, ttl = 24 * 3600e3) {
+  try { const c = JSON.parse(localStorage.getItem('dt:' + key) || 'null'); if (c && Date.now() - c.t < ttl) return c.v; } catch {}
+  const v = await fn();
+  try { localStorage.setItem('dt:' + key, JSON.stringify({ t: Date.now(), v })); } catch {}
+  return v;
+}
 let stationsP = null;
-const loadStations = () => stationsP ||= gql(`{ water { observations {
+const loadStations = () => stationsP ||= cached('stations:v1', () => gql(`{ water { observations {
     stations(where:{ status:{ _eq:"Aufgebaut" } }, limit:${CONFIG.stationLimit}) {
       no name riverName latitude longitude elevation } } } }`)
-  .then(d => d.water.observations.stations.filter(s => s.latitude && s.longitude));
+  .then(d => d.water.observations.stations.filter(s => s.latitude && s.longitude)));
 
 async function hydroEntry() {
   for (let i = 0; i < 6; i++) {                       // Stationen ohne aktuelle Daten überspringen
@@ -175,10 +185,10 @@ async function hydroEntry() {
 /* ---- Quelle 2: Baumkronenbedeckung – Pfad per Schema-Introspektion bestätigt:
         climate { climate { urban_tree_canopy_cover(where, limit) { … } } } ---- */
 let treeP = null;
-const loadTree = () => treeP ||= gql(`{ climate { climate {
+const loadTree = () => treeP ||= cached('tree:' + lang, () => gql(`{ climate { climate {
     urban_tree_canopy_cover(where:{ language:{ _eq:"${lang}" } }, limit:3000) {
       municipalityBfsNumber municipalityName canton municipalityType treeCanopyShareSettlementPct treeShadeShareSettlementPct summerDays } } } }`)
-  .then(d => d.climate.climate.urban_tree_canopy_cover.filter(r => r.treeCanopyShareSettlementPct != null));
+  .then(d => d.climate.climate.urban_tree_canopy_cover.filter(r => r.treeCanopyShareSettlementPct != null)));
 async function treeEntry() {
   const rows = await loadTree();
   return { type: 'tree', row: pick(rows) };
@@ -197,14 +207,14 @@ function lv95ToWgs(a, b) {
 
 /* ---- Quelle 3: NAWA Trend (Wasserqualität) – Felder per Introspektion bestätigt ---- */
 let nawaStationsP = null, nawaParamsP = null;
-const loadNawaStations = () => nawaStationsP ||= gql(`{ water { nawa_trend {
+const loadNawaStations = () => nawaStationsP ||= cached('nawast:v1', () => gql(`{ water { nawa_trend {
     stations(limit:500) { id name waterBodyName canton xCoordinateLv95 yCoordinateLv95 } } } }`)
   .then(d => d.water.nawa_trend.stations
     .map(s => ({ ...s, ll: lv95ToWgs(parseFloat(s.xCoordinateLv95), parseFloat(s.yCoordinateLv95)) }))
-    .filter(s => s.ll));
-const loadNawaParams = () => nawaParamsP ||= gql(`{ water { nawa_trend {
+    .filter(s => s.ll)));
+const loadNawaParams = () => nawaParamsP ||= cached('nawapar:v1', () => gql(`{ water { nawa_trend {
     parameters(limit:3000) { parameterId germanDesignation frenchDesignation parameterGroup } } } }`)
-  .then(d => new Map(d.water.nawa_trend.parameters.map(p => [p.parameterId, p])));
+  .then(d => d.water.nawa_trend.parameters)).then(arr => new Map(arr.map(p => [p.parameterId, p])));
 async function nawaEntry() {
   const [stations, params] = [await loadNawaStations(), await loadNawaParams()];
   for (let i = 0; i < 8; i++) {
@@ -229,7 +239,7 @@ async function nawaEntry() {
    _eq, _neq, _in, _nin, _is_null, _startswith; Ziffern-Prefixe (0–9) trafen nichts. Deshalb: _is_null:false erfüllt den
    Pflichtfilter und listet beliebige Gewässernummern. Mehrere Tabellen werden der Reihe nach probiert. ---- */
 let gwlP = null;
-const loadGwl = () => gwlP ||= (async () => {
+const loadGwl = () => gwlP ||= cached('gwl:v1', async () => {
   let lastErr = null;
   for (const tbl of ['benchmarks', 'special_objects', 'longitudinal_profiles', 'cross_sections']) {
     try {
@@ -239,7 +249,7 @@ const loadGwl = () => gwlP ||= (async () => {
     } catch (e) { lastErr = e; }
   }
   throw lastErr || new Error('Keine Gewässernummern gefunden');
-})();
+});
 async function profileEntry() {
   const ids = await loadGwl();
   for (let i = 0; i < 8; i++) {
@@ -310,6 +320,7 @@ const mapObserver = new IntersectionObserver(entries => {
 }, { root: feed, rootMargin: '100% 0px' });
 
 async function initMap(card) {
+  if (!window.maplibregl) { addEventListener('load', () => mapOf.has(card) || initMap(card), { once: true }); return; }
   const el = card.querySelector('.map');
   const map = new maplibregl.Map({ container: el, style: CONFIG.basemapStyle, attributionControl: { compact: true },
     bounds: CONFIG.swissBounds, fitBoundsOptions: { padding: 20 }, cooperativeGestures: true });
@@ -538,20 +549,23 @@ async function nextCard() {
   }
   throw lastErr || new Error('Keine Datenquelle verfügbar');
 }
+let pending = 0;
 async function addCards(n = 1) {
-  if (loading) return; loading = true;
-  try {
-    for (let i = 0; i < n; i++) {
+  if (pending > 0) return;                                    // nicht stapeln, solange Karten geladen werden
+  pending = n;
+  await Promise.all(Array.from({ length: n }, async () => {   // parallel laden, jede Karte erscheint sobald sie fertig ist
+    try {
       const card = await nextCard();
       card.querySelector('[data-next]').onclick = () => card.nextElementSibling?.scrollIntoView();
       wireCharts(card);
+      document.getElementById('boot')?.remove();
       feed.appendChild(card); mapObserver.observe(card);
-    }
-  } catch (err) {
-    console.error(err);
-    if (!feed.children.length) feed.innerHTML = `<div class="msg"><div><h2>${t.err}</h2>
-      <p><code>${esc(err.message || err)}</code></p><p style="font-size:12px">${t.errHint}${/Failed to fetch/.test(String(err.message)) ? ' · ' + t.errCsp : ''}</p></div></div>`;
-  } finally { loading = false; }
+    } catch (err) {
+      console.error(err);
+      if (!feed.querySelector('.card')) { document.getElementById('boot')?.remove(); if (!feed.querySelector('.msg')) feed.innerHTML = `<div class="msg"><div><h2>${t.err}</h2>
+      <p><code>${esc(err.message || err)}</code></p><p style="font-size:12px">${t.errHint}${/Failed to fetch/.test(String(err.message)) ? ' · ' + t.errCsp : ''}</p></div></div>`; }
+    } finally { pending--; }
+  }));
 }
 let ticking = false;
 feed.addEventListener('scroll', () => {
@@ -570,6 +584,7 @@ const langBox = document.getElementById('lang');
   langBox.appendChild(b);
 });
 document.documentElement.lang = lang;
+feed.insertAdjacentHTML('beforeend', '<div class="msg" id="boot"><div><h2>BAFU DataTok</h2><p>Lade Umweltdaten …</p></div></div>');
 addCards(CONFIG.preload + 1);
 if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
