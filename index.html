@@ -59,6 +59,7 @@
   .maplibregl-map .maplibregl-popup-content { color:#111; font-size:13px; line-height:1.45; }
   .donut { position:relative; flex:none; width:120px; height:120px; }
   .donut svg { display:block; transform:rotate(-90deg); touch-action:none; cursor:crosshair; }
+  .donut.sm { width:92px; height:92px; } .donut.sm svg { width:100%; height:100%; }
   .donut circle { transition:opacity .15s; }
   .noise-tip { position:absolute; left:0; bottom:calc(100% + 4px); background:#000d; color:#fff; font-size:12px; padding:3px 8px;
     border-radius:6px; white-space:nowrap; display:none; pointer-events:none; z-index:3; }
@@ -958,13 +959,13 @@ const rampOrdered = f => { const c = [[156,201,245],[74,163,255],[31,111,194],[1
 
 /* ================== Lärm in Agglomerationen (Portolan: noise/agglomeration-exposure, 85 Zeilen) ================== */
 const AGGX = { de: { theme: 'Lärm · Agglomeration', kind: { road: 'Strassenlärm', rail: 'Bahnlärm' }, head: (p, n, k, r, m) => `${p} % der Einwohnenden der Agglomeration ${n} sind durch ${k} über dem Immissionsgrenzwert betroffen. Rang ${r} von ${m}.`,
-    hit: 'betroffen', rest: 'nicht betroffen', day: 'tags', night: 'nachts', all: 'gesamt', dw: 'Wohnungen', res: 'Einwohnende', note: 'Tag und Nacht nicht addieren: «gesamt» zählt jede Person einmal.', src: 'BAFU, Lärmmodell sonBASE 2021 · Auswertung nach Agglomeration (BFS 2020)' },
+    hit: 'betroffen', rest: 'nicht betroffen', day: 'tags', night: 'nachts', all: 'gesamt', dw: 'Wohnungen', res: 'Einwohnende', note: 'Tag und Nacht nicht addieren: Personen können von beidem betroffen sein.', dwHit: (a, b) => `${a} von ${b} Wohnungen betroffen`, src: 'BAFU, Lärmmodell sonBASE 2021 · Auswertung nach Agglomeration (BFS 2020)' },
   fr: { theme: 'Bruit · Agglomération', kind: { road: 'le bruit routier', rail: 'le bruit ferroviaire' }, head: (p, n, k, r, m) => `${p} % des habitants de l’agglomération ${n} sont exposés à ${k} au-dessus de la valeur limite d’immission. Rang ${r} sur ${m}.`,
-    hit: 'exposés', rest: 'non exposés', day: 'jour', night: 'nuit', all: 'total', dw: 'logements', res: 'habitants', note: 'Ne pas additionner jour et nuit : «total» compte chaque personne une fois.', src: 'OFEV, modèle sonBASE 2021 · évaluation par agglomération (OFS 2020)' },
+    hit: 'exposés', rest: 'non exposés', day: 'jour', night: 'nuit', all: 'total', dw: 'logements', res: 'habitants', note: 'Ne pas additionner jour et nuit : une personne peut être touchée par les deux.', dwHit: (a, b) => `${a} logements sur ${b} exposés`, src: 'OFEV, modèle sonBASE 2021 · évaluation par agglomération (OFS 2020)' },
   it: { theme: 'Rumore · Agglomerato', kind: { road: 'il rumore stradale', rail: 'il rumore ferroviario' }, head: (p, n, k, r, m) => `Il ${p} % degli abitanti dell’agglomerato ${n} è esposto a ${k} sopra il valore limite d’immissione. Posto ${r} su ${m}.`,
-    hit: 'esposti', rest: 'non esposti', day: 'giorno', night: 'notte', all: 'totale', dw: 'abitazioni', res: 'abitanti', note: 'Non sommare giorno e notte: «totale» conta ogni persona una volta.', src: 'UFAM, modello sonBASE 2021 · valutazione per agglomerato (UST 2020)' },
+    hit: 'esposti', rest: 'non esposti', day: 'giorno', night: 'notte', all: 'totale', dw: 'abitazioni', res: 'abitanti', note: 'Non sommare giorno e notte: una persona può essere esposta a entrambi.', dwHit: (a, b) => `${a} abitazioni su ${b} esposte`, src: 'UFAM, modello sonBASE 2021 · valutazione per agglomerato (UST 2020)' },
   en: { theme: 'Noise · Agglomeration', kind: { road: 'road noise', rail: 'rail noise' }, head: (p, n, k, r, m) => `${p} % of residents in the ${n} agglomeration are affected by ${k} above the immission limit value. Rank ${r} of ${m}.`,
-    hit: 'affected', rest: 'not affected', day: 'day', night: 'night', all: 'total', dw: 'dwellings', res: 'residents', note: 'Do not add day and night: “total” counts each person once.', src: 'FOEN, sonBASE 2021 noise model · by agglomeration (FSO 2020)' } }[lang] || null;
+    hit: 'affected', rest: 'not affected', day: 'day', night: 'night', all: 'total', dw: 'dwellings', res: 'residents', note: 'Do not add day and night: a person can be affected by both.', dwHit: (a, b) => `${a} of ${b} dwellings affected`, src: 'FOEN, sonBASE 2021 noise model · by agglomeration (FSO 2020)' } }[lang] || null;
 const AGG_STOPS = [[0, '#ffffb2'], [0.05, '#fed976'], [0.1, '#feb24c'], [0.15, '#fd8d3c'], [0.2, '#f03b20'], [0.3, '#bd0026']];   // Anteil Betroffene (ColorBrewer YlOrRd)
 function aggColor(v) {
   if (v <= 0) return AGG_STOPS[0][1];
@@ -990,7 +991,7 @@ async function aggloEntry() {
   return { row, kind, rank, n: rows.length };
 }
 function buildAgglo({ row, kind, rank, n }) {
-  const X = AGGX, f = (k, p = '') => row[`${k}_above_limit_${kind}${p}`] ?? 0;
+  const X = AGGX, f = (k, p = '') => row[`${k}_above_limit_${kind}${p}`] ?? 0, name = String(row.agglomeration_name).replace(/\s*\(CH\)\s*$/, '');
   const tot = f('residents'), pct = v => row.residents ? v / row.residents * 100 : 0;
   const col = aggColor(pct(tot) / 100), sl = [{ v: tot, c: col, l: X.hit }, { v: Math.max(row.residents - tot, 0), c: '#6f8294', l: X.rest }];
   const bar = (lab, v) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px"><span style="width:52px;flex:none">${lab}</span>
@@ -1000,14 +1001,14 @@ function buildAgglo({ row, kind, rank, n }) {
   card._agglo = { row, kind };
   card.innerHTML = `<div class="map"></div><div class="shade">
     <span class="theme">${esc(X.theme)}</span>
-    <h2>${esc(row.agglomeration_name)}</h2>
-    <p class="noise-lead"><b style="font-size:1.25em;color:${col}">${fmt(pct(tot), 0)} %</b> ${esc(X.head(fmt(pct(tot), 0), row.agglomeration_name, X.kind[kind], rank, n)).replace(/^[\d.,’ ]+ % /, '')}</p>
-    <div style="display:flex;align-items:center;gap:14px;margin:6px 0"><div class="donut">${pieSvg(sl, row.residents)}</div>
+    <h2>${esc(name)}</h2>
+    <p class="noise-lead"><b style="font-size:1.25em;color:${col}">${fmt(pct(tot), 0)} %</b> ${esc(X.head(fmt(pct(tot), 0), name, X.kind[kind], rank, n)).replace(/^[\d.,’ ]+ % /, '')}</p>
+    <div style="display:flex;align-items:center;gap:14px;margin:6px 0"><div class="donut sm">${pieSvg(sl, row.residents)}</div>
       <div style="font-size:12px;line-height:1.5">${sl.map(s => `<div><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${s.c};margin-right:6px"></i>${esc(s.l)} · ${fmt(s.v, 0)}</div>`).join('')}
-        <div style="color:var(--muted)">${esc(X.res)}: ${fmt(row.residents, 0)} · ${esc(X.dw)}: ${fmt(f('dwellings'), 0)} / ${fmt(row.dwellings, 0)}</div>
+        <div style="color:var(--muted)">${esc(X.res)}: ${fmt(row.residents, 0)}</div><div style="color:var(--muted)">${esc(X.dwHit(fmt(f('dwellings'), 0), fmt(row.dwellings, 0)))}</div>
         <div style="margin-top:6px;font-size:10px;color:var(--muted)"><div style="height:6px;width:150px;border-radius:3px;background:linear-gradient(90deg,${AGG_STOPS.map(([v, c]) => `${c} ${(v / 0.3 * 100).toFixed(0)}%`).join(',')})"></div>
           <div style="display:flex;justify-content:space-between;width:150px"><span>0 %</span><span>15 %</span><span>≥30 %</span></div></div></div></div>
-    <div style="max-width:420px">${bar(X.day, f('residents', '_day'))}${bar(X.night, f('residents', '_night'))}${bar(X.all, tot)}
+    <div style="max-width:420px">${bar(X.day, f('residents', '_day'))}${bar(X.night, f('residents', '_night'))}
       <div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(X.note)}</div></div>
     <div class="meta"><span>${esc(X.src)}</span></div>
     <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/collections/noise/agglomeration-exposure" target="_blank" rel="noopener">${t.openCat}</a>
@@ -1025,6 +1026,21 @@ async function addAggloLayer(map, card) {
     'fill-color': ['interpolate', ['linear'], ratio, ...AGG_STOPS.flat()], 'fill-opacity': ['case', isSel, 0.78, 0.32] } });
   map.addLayer({ id: 'agg-line', type: 'line', source: 'agg', 'source-layer': sl, paint: { 'line-color': '#ffffff', 'line-width': 0.5, 'line-opacity': 0.5 } });
   map.addLayer({ id: 'agg-sel', type: 'line', source: 'agg', 'source-layer': sl, filter: isSel, paint: { 'line-color': '#1b2733', 'line-width': 2.5 } });
+  // Auswahl robust: Feldname der Kacheln aus einem Feature ableiten, dessen Wert der BFS-Nummer oder dem Namen entspricht
+  const nm = String(row.agglomeration_name).replace(/\s*\(CH\)\s*$/, '').toLowerCase(); let tries = 0;
+  const fixSel = () => {
+    if (!map.getLayer('agg-sel') || tries++ > 6) { map.off('idle', fixSel); return; }
+    const feats = map.querySourceFeatures('agg', { sourceLayer: sl }); if (!feats.length) return;
+    for (const ft of feats) for (const [key, v] of Object.entries(ft.properties || {}))
+      if (String(v) === String(row.agglomeration_bfs_number) || String(v).replace(/\s*\(CH\)\s*$/, '').toLowerCase() === nm) {
+        const sel = ['==', ['to-string', ['get', key]], String(v)];
+        console.info('Agglo-Auswahl über Feld', key);
+        map.setFilter('agg-sel', sel); map.setPaintProperty('agg-fill', 'fill-opacity', ['case', sel, 0.78, 0.32]);
+        map.off('idle', fixSel); return;
+      }
+    console.warn('Agglo-Felder:', Object.keys(feats[0].properties || {}));
+  };
+  map.on('idle', fixSel);
   const b = row.bbox, a = lv95ToWgs(b.xmin, b.ymin), c = lv95ToWgs(b.xmax, b.ymax);
   if (a && c) map.fitBounds([a, c], { padding: { top: 90, bottom: 400, left: 30, right: 30 }, maxZoom: 12, duration: 1600 });
 }
