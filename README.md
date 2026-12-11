@@ -70,3 +70,5 @@ Der Code (`nisEntry`, `nisAggregate`, `buildNis`) ist noch in `index.html`, aber
 ## Lärm-Karte (Portolan-Katalog)
 
 Neuer Kartentyp `noise`: zufällige Gemeinde (Liste der Baumkronen-Karte), darüber die PMTiles-Punkte «Beurteilungspegel Strassen-/Bahnlärm, Tag/Nacht» aus dem statischen STAC-Katalog unter `data.bafu.admin.ch/geo/` (Collections `noise/*-building-rating-points`). Der Kartenstil (`styles/rating_level_db.json`) wird zur Laufzeit gelesen, daraus entstehen Layer und Legende; Tippen auf einen Punkt zeigt den Wert. PMTiles braucht CORS und Range-Requests auf dem Katalog-Host (Fallback `api.data-platform.cloud.bafu.admin.ch`). Test: `?only=noise`.
+
+Die Lärm-Karte zählt zusätzlich die Gebäude der Gemeinde nach Pegelklasse und Grenzwert (`noiseStats`): Kacheln der höchsten Zoomstufe werden per Range-Request direkt aus dem PMTiles gelesen (`pmtiles.getZxy`), mit `@mapbox/vector-tile` dekodiert (via esm.sh) und im Gemeindepolygon gezählt. Ergebnis 7 Tage im Browser gespeichert.
