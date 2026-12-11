@@ -603,52 +603,75 @@ function buildNoise({ row, key, slug }) {
       <button class="sec" data-next>${t.next}</button></div></div>`;
   return card;
 }
-/* Gebäude je Gemeinde zählen: Kacheln der höchsten Zoomstufe direkt aus dem PMTiles lesen (Range-Requests), Vektorkacheln dekodieren,
-   Punkte im Gemeindepolygon nach Pegelklasse und Grenzwert zählen. Punkte gelten nur in «ihrer» Kachel (Randpuffer ignoriert). */
-let tileLibsP = null;
-const tileLibs = () => tileLibsP ||= Promise.all([import('https://esm.sh/@mapbox/vector-tile@2.0.3'), import('https://esm.sh/pbf@4.0.1')])
-  .then(([v, p]) => ({ VectorTile: v.VectorTile, Pbf: p.default || p.Pbf || p }));
-function inRing(x, y, ring) {
-  let ins = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i], [xj, yj] = ring[j];
-    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+/* Gebäude je Gemeinde zählen: GeoParquet aus dem Portolan-Katalog per Range-Requests lesen (hyparquet, nur 3 Spalten,
+   Rowgroups über bbox-Statistik vorfiltern), Punkte im Gemeindepolygon nach Pegelklasse und Grenzwert zählen. */
+let pqLibsP = null;
+const pqLibs = () => pqLibsP ||= Promise.all([import('https://esm.sh/hyparquet@1.9.0'), import('https://esm.sh/hyparquet-compressors@1.1.1')])
+  .then(([h, c]) => ({ h, compressors: c.compressors || c.default }));
+async function parquetUrl(slug) {
+  const base = await portolanBase(), cb = `${base}noise/${slug}/`;
+  const col = await (await fetch(cb + 'collection.json')).json();
+  const isPq = a => a && /parquet/i.test((a.type || '') + (a.href || ''));
+  let a = Object.values(col.assets || {}).find(isPq);
+  if (!a) {                                                                    // sonst erstes Item der Collection
+    const it = (col.links || []).find(l => l.rel === 'item'); if (!it) throw new Error('kein GeoParquet-Asset im Katalog');
+    const item = await (await fetch(new URL(it.href, cb))).json();
+    a = Object.values(item.assets || {}).find(isPq); if (a) return new URL(a.href, new URL(it.href, cb)).href;
+    throw new Error('kein GeoParquet-Asset im Katalog');
   }
-  return ins;
+  return new URL(a.href, cb).href;
 }
 async function noiseStats(slug, g, items) {
-  const base = await portolanBase(), { VectorTile, Pbf } = await tileLibs();
-  const pm = new pmtiles.PMTiles(`${base}noise/${slug}/${slug}.pmtiles`), z = (await pm.getHeader()).maxZoom, n = 2 ** z;
+  const { h, compressors } = await pqLibs(), url = await parquetUrl(slug);
+  const file = await h.asyncBufferFromUrl({ url }), meta = await h.parquetMetadataAsync(file);
   const rings = outerRings(g), bb = geomBounds(g);
-  const tx = lon => Math.floor((lon + 180) / 360 * n);
-  const ty = lat => { const r = lat * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n); };
-  const x0 = tx(bb.getWest()), x1 = tx(bb.getEast()), y0 = ty(bb.getNorth()), y1 = ty(bb.getSouth());
-  const tiles = []; for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) tiles.push([x, y]);
-  if (tiles.length > 90) throw new Error(`Gemeinde zu gross (${tiles.length} Kacheln)`);
-  const bins = items.map(() => 0); let total = 0, over = 0, haveClass = false;
+  const corners = [[bb.getWest(), bb.getSouth()], [bb.getEast(), bb.getNorth()]];
+  const bins = items.map(() => 0), cls = {}; let total = 0, over = 0, haveClass = false, read = 0, skipped = 0;
   const binOf = v => { let b = 0; for (let i = 1; i < items.length; i++) if (v >= items[i][0]) b = i; return b; };
-  let next = 0;
-  await Promise.all(Array.from({ length: 6 }, async () => {
-    while (next < tiles.length) {
-      const [x, y] = tiles[next++];
-      const res = await pm.getZxy(z, x, y); if (!res) continue;
-      const vt = new VectorTile(new Pbf(new Uint8Array(res.data))), layer = vt.layers[slug] || Object.values(vt.layers)[0]; if (!layer) continue;
-      for (let i = 0; i < layer.length; i++) {
-        const f = layer.feature(i), pt = f.loadGeometry()[0]?.[0]; if (!pt) continue;
-        if (pt.x < 0 || pt.y < 0 || pt.x >= layer.extent || pt.y >= layer.extent) continue;
-        const lon = (x + pt.x / layer.extent) / n * 360 - 180;
-        const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + pt.y / layer.extent) / n))) * 180 / Math.PI;
-        if (lon < bb.getWest() || lon > bb.getEast() || lat < bb.getSouth() || lat > bb.getNorth()) continue;
-        if (!rings.some(r => inRing(lon, lat, r))) continue;
-        const p = f.properties; total++;
-        if (p.rating_level_db != null) bins[binOf(+p.rating_level_db)]++;
-        if (p.limit_value_class) { haveClass = true; if (/IGW|AW/.test(p.limit_value_class)) over++; }
-      }
+  // LV95-Bounding-Box der Gemeinde (grosszügig, aus WGS84-Ecken rückgerechnet über Näherung: ±0.0001° ≈ 10 m Puffer ignorierbar)
+  const lvBox = wgsBoxToLv(bb);
+  let rowStart = 0;
+  for (const rg of meta.row_groups) {
+    const n = Number(rg.num_rows), start = rowStart; rowStart += n;
+    const st = p => { const c = rg.columns.find(c => (c.meta_data?.path_in_schema || []).join('.') === p); return c?.meta_data?.statistics; };
+    const [xa, xb, ya, yb] = ['bbox.xmin', 'bbox.xmax', 'bbox.ymin', 'bbox.ymax'].map(st);
+    if (xa?.min_value != null && xb?.max_value != null && ya?.min_value != null && yb?.max_value != null &&
+        (Number(xb.max_value) < lvBox.x0 || Number(xa.min_value) > lvBox.x1 || Number(yb.max_value) < lvBox.y0 || Number(ya.min_value) > lvBox.y1)) { skipped++; continue; }
+    read++;
+    const rows = await new Promise((res, rej) => h.parquetRead({ file, metadata: meta, compressors, rowStart: start, rowEnd: start + n,
+      columns: ['bbox', 'rating_level_db', 'limit_value_class'], rowFormat: 'object', onComplete: res }).catch(rej));
+    for (const r of rows) {
+      let x = r.bbox?.xmin, y = r.bbox?.ymin; if (x == null || y == null) continue;
+      if (x < 2e6) [x, y] = [y, x];                                          // x/y-Konvention tolerieren
+      if (x < lvBox.x0 || x > lvBox.x1 || y < lvBox.y0 || y > lvBox.y1) continue;
+      const ll = lv95ToWgs(+x, +y); if (!ll || !rings.some(ring => inRing(ll[0], ll[1], ring))) continue;
+      total++;
+      if (r.rating_level_db != null) bins[binOf(+r.rating_level_db)]++;
+      if (r.limit_value_class) { haveClass = true; cls[r.limit_value_class] = (cls[r.limit_value_class] || 0) + 1; if (/IGW|AW/.test(r.limit_value_class)) over++; }
     }
-  }));
+  }
+  console.info(`Lärm-Statistik: Rowgroups gelesen ${read}, übersprungen ${skipped}, Gebäude ${total}`);
   if (!total) throw new Error('keine Gebäude in der Gemeinde');
   if (!haveClass) over = bins.slice(Math.max(1, items.length - 2)).reduce((a, b) => a + b, 0);
-  return { total, over, bins };
+  return { total, over, bins, cls };
+}
+/* WGS84-Bounding-Box → LV95-Bounding-Box (Näherung über die vier Ecken, mit 200 m Puffer) */
+function wgsBoxToLv(bb) {
+  const f = (lon, lat) => {                                                    // swisstopo-Näherung WGS84 → LV95
+    const p = (lat * 3600 - 169028.66) / 10000, l = (lon * 3600 - 26782.5) / 10000;
+    const E = 2600072.37 + 211455.93 * l - 10938.51 * l * p - 0.36 * l * p * p - 44.54 * l ** 3;
+    const N = 1200147.07 + 308807.95 * p + 3745.25 * l * l + 76.63 * p * p - 194.56 * l * l * p + 119.79 * p ** 3;
+    return [E, N];
+  };
+  const c = [f(bb.getWest(), bb.getSouth()), f(bb.getEast(), bb.getSouth()), f(bb.getWest(), bb.getNorth()), f(bb.getEast(), bb.getNorth())];
+  const xs = c.map(v => v[0]), ys = c.map(v => v[1]);
+  return { x0: Math.min(...xs) - 200, x1: Math.max(...xs) + 200, y0: Math.min(...ys) - 200, y1: Math.max(...ys) + 200 };
+}
+/* Tortendiagramm (SVG) mit Legende */
+function pieSvg(slices, total) {
+  const R = 54, C = 2 * Math.PI * R; let off = 0;
+  const arcs = slices.filter(s => s.v > 0).map(s => { const len = s.v / total * C, d = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${s.c}" stroke-width="32" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"><title>${esc(s.l)}: ${fmt(s.v, 0)}</title></circle>`; off += len; return d; }).join('');
+  return `<svg viewBox="0 0 140 140" width="120" height="120" style="flex:none;transform:rotate(-90deg)">${arcs}</svg>`;
 }
 async function runNoiseStats(card, g) {
   const items = card._noiseItems, lead = card.querySelector('.noise-lead'), box = card.querySelector('.noise-legend');
@@ -656,15 +679,14 @@ async function runNoiseStats(card, g) {
   const keep = lead.textContent;
   lead.textContent = t.noiseCount;
   try {
-    const st = await cached(`noisestat:v1:${card._noise.slug}:${card._noise.bfs}`, () => noiseStats(card._noise.slug, g, items), 7 * 24 * 3600e3);
-    const pct = v => st.total ? v / st.total * 100 : 0, mx = Math.max(...st.bins, 1);
+    const st = await cached(`noisestat:v2:${card._noise.slug}:${card._noise.bfs}`, () => noiseStats(card._noise.slug, g, items), 7 * 24 * 3600e3);
+    const pct = v => st.total ? v / st.total * 100 : 0;
     lead.innerHTML = `<b style="font-size:1.25em;color:var(--blue)">${fmt(pct(st.over), 0)} %</b> ${esc(t.noiseHead(fmt(st.over, 0), fmt(st.total, 0)))}`;
-    box.style.display = 'block'; box.style.maxWidth = '420px';
-    box.innerHTML = items.map(([v, c], i) => { const nx = items[i + 1]?.[0];
-      const lab = i === 0 ? `&lt;${nx}` : nx == null ? `≥${v}` : `${v}–${nx}`;
-      return `<div style="display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px"><span style="width:62px;flex:none">${lab} dB</span>
-        <span style="flex:1;height:9px;background:#ffffff14;border-radius:3px;overflow:hidden"><i style="display:block;height:100%;width:${(st.bins[i] / mx * 100).toFixed(1)}%;background:${c};border-radius:3px"></i></span>
-        <span style="width:70px;flex:none;text-align:right;font-variant-numeric:tabular-nums">${fmt(st.bins[i], 0)} <span style="color:var(--muted)">(${fmt(pct(st.bins[i]), 0)} %)</span></span></div>`; }).join('');
+    const sl = items.map(([v, c], i) => { const nx = items[i + 1]?.[0];
+      return { v: st.bins[i], c, l: (i === 0 ? `<${nx}` : nx == null ? `≥${v}` : `${v}–${nx}`) + ' dB' }; });
+    box.style.display = 'flex'; box.style.alignItems = 'center'; box.style.gap = '14px'; box.style.flexWrap = 'nowrap';
+    box.innerHTML = pieSvg(sl, st.total) + `<div style="font-size:12px;line-height:1.5">${sl.filter(s => s.v > 0).map(s =>
+      `<div><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${s.c};margin-right:6px"></i>${esc(s.l)} · ${fmt(s.v, 0)} <span style="color:var(--muted)">(${fmt(pct(s.v), 0)} %)</span></div>`).join('')}</div>`;
   } catch (e) { console.warn('Lärm-Statistik:', e); lead.textContent = keep; box.insertAdjacentHTML('beforeend', `<span style="color:var(--muted)">${esc(t.noiseNone)}: ${esc(e.message || e)}</span>`); }
 }
 async function addNoiseLayer(map, card) {
