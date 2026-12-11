@@ -337,12 +337,11 @@ const NIS_SCALES = [   // geordnete Antwortskalen (englische Originaltexte) → 
   ['no', 'yes']];
 const NIS_DK = /don.?t know|no answer|refus|weiss nicht|keine antwort|not sure|prefer not/i;
 let nisItemsP = null;
-const loadNisItems = () => nisItemsP ||= cached('nisitems:v2', () => gql(`{ radiation { nis_survey { responses(
-      where:{ responseValueType:{ _in:["categorical","boolean"] } }, limit:9000) { itemId itemText } } } }`)
+const loadNisItems = () => nisItemsP ||= cached('nisitems:v3', () => gql(`{ radiation { nis_survey { responses(limit:9000) { itemId itemText responseValueType } } } }`)
   .then(d => {
     const m = new Map();
     for (const r of d.radiation.nis_survey.responses)
-      if (r.itemText && r.itemText.length > 12 && r.itemText.length < 180) m.set(r.itemId, r.itemText);
+      if (['categorical', 'boolean'].includes(r.responseValueType) && r.itemText && r.itemText.length > 12 && r.itemText.length < 180) m.set(r.itemId, r.itemText);
     return [...m];
   }));
 function nisAggregate(rows) {
