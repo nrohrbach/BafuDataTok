@@ -554,7 +554,11 @@ async function initMap(card) {
         map.addLayer({ id: 'gem-fill', type: 'fill', source: 'gem', paint: { 'fill-color': '#d8232a', 'fill-opacity': 0.10 } }, before);
         map.addLayer({ id: 'gem-line', type: 'line', source: 'gem', paint: { 'line-color': '#d8232a', 'line-width': 2.5 },
           layout: { 'line-join': 'round' } }, before);
-        if (card._noise) addNoiseLayer(map, card).catch(e => console.warn('Lärm-Layer:', e));
+        if (card._noise) {
+          const show = m => { const el = card.querySelector('.noise-legend'); if (el) el.innerHTML = `<span style="color:#ff9a9a">${esc(m)}</span>`; console.warn('Lärm-Layer:', m); };
+          addNoiseLayer(map, card).catch(e => show('Lärm-Daten nicht ladbar: ' + (e.message || e)));
+          map.on('error', ev => { const m = String(ev.error?.message || ev.error || ''); if (/pmtiles|noise|range|fetch/i.test(m)) show('Kartenkacheln: ' + m.slice(0, 140)); });
+        }
         map.fitBounds(geomBounds(g), { padding: { top: 90, bottom: 340, left: 30, right: 30 }, maxZoom: card._noise ? 14.5 : 15, duration: 1600 });
       };
       map.isStyleLoaded() ? draw() : map.once('load', draw);
