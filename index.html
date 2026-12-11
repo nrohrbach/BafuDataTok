@@ -985,7 +985,7 @@ const getPos = () => new Promise((res, rej) => navigator.geolocation
   ? navigator.geolocation.getCurrentPosition(p => res({ lon: p.coords.longitude, lat: p.coords.latitude }), rej, { timeout: 10000, maximumAge: 600000 })
   : rej(new Error('Geolocation nicht verfügbar')));
 const nearPref = v => { try { if (v === undefined) return localStorage.getItem('dt:near') === '1'; localStorage.setItem('dt:near', v ? '1' : '0'); } catch { return false; } };
-const NEARX = { de: ['Nur Umgebung (Standort)', 'Standort nicht verfügbar'], fr: ['Uniquement les environs (position)', 'Position indisponible'], it: ['Solo dintorni (posizione)', 'Posizione non disponibile'], en: ['Nearby only (location)', 'Location unavailable'] }[lang] || ['Nearby only', 'Location unavailable'];
+const NEARX = { de: ['Nur Umgebung (Standort)', 'Standort nicht verfügbar', 'Standort verweigert. iPhone: Einstellungen › Datenschutz › Ortungsdienste › Safari-Websites (bzw. DataTok) › «Beim Verwenden». Danach 📍 erneut tippen.'], fr: ['Uniquement les environs (position)', 'Position indisponible', 'Position refusée. Autorisez la localisation pour ce site dans les réglages du navigateur, puis retouchez 📍.'], it: ['Solo dintorni (posizione)', 'Posizione non disponibile', 'Posizione negata. Consenti la localizzazione per questo sito nelle impostazioni, poi tocca di nuovo 📍.'], en: ['Nearby only (location)', 'Location unavailable', 'Location denied. Allow location for this site in your browser/device settings, then tap 📍 again.'] }[lang] || ['Nearby only', 'Location unavailable'];
 
 /* ================== Endlos-Feed ================== */
 let loading = false;
@@ -1048,7 +1048,7 @@ const langBox = document.getElementById('lang');
   b.onclick = async () => {
     if (nearPref()) { nearPref(false); location.reload(); return; }
     try { await getPos(); nearPref(true); location.reload(); }
-    catch (e) { const tb = document.getElementById('toast'); tb.style.display = 'block'; tb.textContent = NEARX[1] + ': ' + (e.message || e); setTimeout(() => tb.style.display = 'none', 5000); }
+    catch (e) { const tb = document.getElementById('toast'); tb.style.display = 'block'; tb.textContent = e && e.code === 1 ? NEARX[2] : NEARX[1] + ': ' + (e.message || e); setTimeout(() => tb.style.display = 'none', 9000); }
   };
   langBox.appendChild(b); }
 ['de','fr','it','en'].forEach(l => {
