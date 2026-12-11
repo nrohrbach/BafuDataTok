@@ -93,6 +93,7 @@
 <div id="toast" style="position:fixed;left:12px;bottom:12px;z-index:30;max-width:90vw;font:12px/1.4 monospace;color:#ffd6d6;background:#400c;padding:6px 10px;border-radius:6px;display:none"></div>
 
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" defer></script>
+<script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js" defer></script>
 <script>
 /* ================== Konfiguration ================== */
 const params = new URLSearchParams(location.search);
@@ -158,6 +159,17 @@ const NISX = {
        nisTop:(a, m) => m ? `chose “${a}”` : `answered “${a}”`, nisThen:(p, a) => `, then “${a}” (${p} %).`, nisPos:(p, side) => `${p} % ${side}` }
 };
 Object.assign(t, NISX[lang]);
+const NOISEX = {
+  de:{ noiseTheme:'Lärm · Portolan-Katalog', noiseIn:'in', noiseText:'Beurteilungspegel Lr an Gebäuden, Stand 2021. Tippe auf einen Punkt für den Wert.', noiseSrc:'BAFU, Lärmmodell sonBASE 2021 · statistisch, nicht rechtsverbindlich',
+       noiseTitles:{ 'road-day':'Strassenlärm tagsüber', 'road-night':'Strassenlärm nachts', 'rail-day':'Bahnlärm tagsüber', 'rail-night':'Bahnlärm nachts' }, openCat:'Im Portolan-Katalog', limit:'Grenzwert', use:'Nutzung' },
+  fr:{ noiseTheme:'Bruit · Catalogue Portolan', noiseIn:'à', noiseText:'Niveau d’évaluation Lr aux bâtiments, état 2021. Touchez un point pour la valeur.', noiseSrc:'OFEV, modèle sonBASE 2021 · statistique, non contraignant',
+       noiseTitles:{ 'road-day':'Bruit routier de jour', 'road-night':'Bruit routier de nuit', 'rail-day':'Bruit ferroviaire de jour', 'rail-night':'Bruit ferroviaire de nuit' }, openCat:'Dans le catalogue Portolan', limit:'Valeur limite', use:'Utilisation' },
+  it:{ noiseTheme:'Rumore · Catalogo Portolan', noiseIn:'a', noiseText:'Livello di valutazione Lr agli edifici, stato 2021. Tocca un punto per il valore.', noiseSrc:'UFAM, modello sonBASE 2021 · statistico, non vincolante',
+       noiseTitles:{ 'road-day':'Rumore stradale di giorno', 'road-night':'Rumore stradale di notte', 'rail-day':'Rumore ferroviario di giorno', 'rail-night':'Rumore ferroviario di notte' }, openCat:'Nel catalogo Portolan', limit:'Valore limite', use:'Utilizzo' },
+  en:{ noiseTheme:'Noise · Portolan catalog', noiseIn:'in', noiseText:'Rating level Lr at buildings, 2021. Tap a point for its value.', noiseSrc:'FOEN, sonBASE 2021 noise model · statistical, not legally binding',
+       noiseTitles:{ 'road-day':'Road noise, day', 'road-night':'Road noise, night', 'rail-day':'Rail noise, day', 'rail-night':'Rail noise, night' }, openCat:'In the Portolan catalog', limit:'Limit class', use:'Use' }
+};
+Object.assign(t, NOISEX[lang]);
 const fmt = (v, d = 1) => Number(v).toLocaleString('de-CH', { maximumFractionDigits: d, minimumFractionDigits: 0 });
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -488,6 +500,7 @@ const mapObserver = new IntersectionObserver(entries => {
 
 async function initMap(card) {
   if (!window.maplibregl) { addEventListener('load', () => mapOf.has(card) || initMap(card), { once: true }); return; }
+  if (window.pmtiles && !initMap.pm) { maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile); initMap.pm = true; }
   const el = card.querySelector('.map');
   const map = new maplibregl.Map({ container: el, style: CONFIG.basemapStyle, attributionControl: { compact: true },
     bounds: CONFIG.swissBounds, fitBoundsOptions: { padding: 20 }, cooperativeGestures: true });
@@ -541,7 +554,8 @@ async function initMap(card) {
         map.addLayer({ id: 'gem-fill', type: 'fill', source: 'gem', paint: { 'fill-color': '#d8232a', 'fill-opacity': 0.10 } }, before);
         map.addLayer({ id: 'gem-line', type: 'line', source: 'gem', paint: { 'line-color': '#d8232a', 'line-width': 2.5 },
           layout: { 'line-join': 'round' } }, before);
-        map.fitBounds(geomBounds(g), { padding: { top: 90, bottom: 340, left: 30, right: 30 }, maxZoom: 15, duration: 1600 });
+        if (card._noise) addNoiseLayer(map, card).catch(e => console.warn('Lärm-Layer:', e));
+        map.fitBounds(geomBounds(g), { padding: { top: 90, bottom: 340, left: 30, right: 30 }, maxZoom: card._noise ? 14.5 : 15, duration: 1600 });
       };
       map.isStyleLoaded() ? draw() : map.once('load', draw);
       return;
@@ -553,6 +567,61 @@ async function initMap(card) {
   const mark = document.createElement('div'); mark.className = 'dot';
   new maplibregl.Marker({ element: mark }).setLngLat(c).addTo(map);
   map.once('load', () => map.flyTo({ center: [c[0], c[1] - 0.02], zoom: 10.5, duration: 1600 }));   // leicht nach unten versetzt, Platz für Text
+}
+
+/* ---- Lärm aus dem Portolan-Katalog (PMTiles + mitgelieferter Kartenstil) ---- */
+const PORTOLAN = ['https://data.bafu.admin.ch/geo/', 'https://api.data-platform.cloud.bafu.admin.ch/geo/'];
+let portolanBaseP = null;
+const portolanBase = () => portolanBaseP ||= (async () => {                // erster Host mit CORS + Range-Unterstützung
+  for (const b of PORTOLAN) {
+    try { const r = await fetch(b + 'catalog.json'); if (r.ok) return b; } catch {}
+  }
+  throw new Error('Portolan-Katalog nicht erreichbar (CORS?)');
+})();
+const NOISE_SLUGS = ['road-day', 'road-night', 'rail-day', 'rail-night'];
+async function noiseEntry() {
+  const rows = await loadTree();                                           // Gemeindeliste wiederverwenden
+  const key = pick(NOISE_SLUGS), slug = `${key}-building-rating-points`;
+  return { row: pick(rows), key, slug };
+}
+function buildNoise({ row, key, slug }) {
+  const card = document.createElement('section'); card.className = 'card';
+  card._geom = municipalityGeometry(row.municipalityBfsNumber);
+  card._center = geocodeMunicipality(row.municipalityName);
+  card._noise = { slug, key };
+  card.innerHTML = `<div class="map"></div><div class="shade">
+    <span class="theme">${t.noiseTheme}</span>
+    <h2>${esc(t.noiseTitles[key])} <span style="font-weight:400;color:var(--muted)">${t.noiseIn} ${esc(row.municipalityName)} ${esc(row.canton)}</span></h2>
+    <p>${esc(t.noiseText)}</p>
+    <div class="legend noise-legend" style="flex-wrap:wrap"></div>
+    <div class="meta"><span>${esc(t.noiseSrc)}</span></div>
+    <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/collections/noise/${slug}" target="_blank" rel="noopener">${t.openCat}</a>
+      <button class="sec" data-next>${t.next}</button></div></div>`;
+  return card;
+}
+async function addNoiseLayer(map, card) {
+  const { slug } = card._noise, base = await portolanBase();
+  const style = await (await fetch(`${base}noise/${slug}/styles/rating_level_db.json`)).json();
+  const layer = style.layers.find(l => l.type === 'circle') || style.layers[0];
+  if (!map.getSource('noise')) map.addSource('noise', { type: 'vector', url: `pmtiles://${base}noise/${slug}/${slug}.pmtiles`, attribution: 'Bundesamt für Umwelt BAFU' });
+  const before = map.getLayer('gem-line') ? 'gem-line' : undefined;
+  map.addLayer({ id: 'noise-pts', type: 'circle', source: 'noise', 'source-layer': layer['source-layer'] || slug,
+    paint: { ...layer.paint, 'circle-stroke-width': 0 }, minzoom: layer.minzoom ?? 7 }, before);
+  const el = card.querySelector('.noise-legend');                         // Legende aus den Farbstufen des Stils ableiten
+  const col = layer.paint?.['circle-color'];
+  if (el && Array.isArray(col) && col[0] === 'step') {
+    const items = [[null, col[2]]]; for (let i = 3; i < col.length; i += 2) items.push([col[i], col[i + 1]]);
+    el.innerHTML = items.map(([v, c], i) => { const nx = items[i + 1]?.[0];
+      const lab = v == null ? `&lt;${nx}` : nx == null ? `≥${v}` : `${v}–${nx}`;
+      return `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px"><i style="display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:${c}"></i>${lab}</span>`; }).join('') + '<span>dB(A)</span>';
+  }
+  map.on('click', 'noise-pts', e => {
+    const p = e.features?.[0]?.properties; if (!p) return;
+    new maplibregl.Popup({ closeButton: false, maxWidth: '240px' }).setLngLat(e.lngLat).setHTML(
+      `<b>${fmt(p.rating_level_db, 1)} dB(A)</b><br>${p.limit_value_class ? `${esc(t.limit)}: ${esc(p.limit_value_class)}<br>` : ''}${p.building_use ? `${esc(t.use)}: ${esc(p.building_use)}` : ''}`).addTo(map);
+  });
+  map.on('mouseenter', 'noise-pts', () => map.getCanvas().style.cursor = 'pointer');
+  map.on('mouseleave', 'noise-pts', () => map.getCanvas().style.cursor = '');
 }
 
 /* ================== Karten-DOM ================== */
@@ -719,6 +788,7 @@ const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird fü
   hydro:   { w: 40, make: async () => buildHydro(await hydroEntry()) },
   tree:    { w: 22, make: async () => buildTree(await treeEntry()) },
   // nis: { w: 13, make: async () => buildNis(await nisEntry()) },   // deaktiviert: Kodierung von «gewählt» in den Antworten unklar (siehe README)
+  noise:   { w: 16, make: async () => buildNoise(await noiseEntry()) },
   nawa:    { w: 20, make: async () => buildNawa(await nawaEntry()) },
   profile: { w: 15, make: async () => buildProfile(await profileEntry()) }
 };

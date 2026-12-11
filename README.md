@@ -66,3 +66,7 @@ DataTok ist eine Progressive Web App: Auf dem Handy im Browser öffnen und «Zum
 ## NIS-Umfrage-Karte (derzeit deaktiviert)
 
 Der Code (`nisEntry`, `nisAggregate`, `buildNis`) ist noch in `index.html`, aber im `TYPES`-Register auskommentiert. Stand: Die Tabelle `radiation.nis_survey.responses` liegt im Long-Format (je Befragten eine Zeile pro Option, Felder `responseId`, `responseValue`, `responseText`, `interviewWeight`). Bei den Mehrfachfragen (USE2, USE4–6) kam für jede Option ca. 100 % heraus, weil die Kodierung von «gewählt» (`responseValue`) nicht eindeutig erkannt wurde. Die Fragen USE1 und INFO haben mehr als 9999 Zeilen, die API kennt keinen `offset`; EHS*-Fragen liefern nur eine Antwortkategorie. Wieder aktivieren: Zeile in `TYPES` einkommentieren, mit `?only=nis` testen.
+
+## Lärm-Karte (Portolan-Katalog)
+
+Neuer Kartentyp `noise`: zufällige Gemeinde (Liste der Baumkronen-Karte), darüber die PMTiles-Punkte «Beurteilungspegel Strassen-/Bahnlärm, Tag/Nacht» aus dem statischen STAC-Katalog unter `data.bafu.admin.ch/geo/` (Collections `noise/*-building-rating-points`). Der Kartenstil (`styles/rating_level_db.json`) wird zur Laufzeit gelesen, daraus entstehen Layer und Legende; Tippen auf einen Punkt zeigt den Wert. PMTiles braucht CORS und Range-Requests auf dem Katalog-Host (Fallback `api.data-platform.cloud.bafu.admin.ch`). Test: `?only=noise`.
