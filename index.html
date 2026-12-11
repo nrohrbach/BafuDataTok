@@ -337,13 +337,21 @@ const NIS_SCALES = [   // geordnete Antwortskalen (englische Originaltexte) → 
   ['no', 'yes']];
 const NIS_DK = /don.?t know|no answer|refus|weiss nicht|keine antwort|not sure|prefer not/i;
 let nisItemsP = null;
-const loadNisItems = () => nisItemsP ||= cached('nisitems:v3', () => gql(`{ radiation { nis_survey { responses(limit:9000) { itemId itemText responseValueType } } } }`)
-  .then(d => {
-    const m = new Map();
-    for (const r of d.radiation.nis_survey.responses)
-      if (['categorical', 'boolean'].includes(r.responseValueType) && r.itemText && r.itemText.length > 12 && r.itemText.length < 180) m.set(r.itemId, r.itemText);
-    return [...m];
-  }));
+/* Die Tabelle ist im Long-Format (~7000 Zeilen je Frage); ein Listen-Abruf träfe nur 1–2 Fragen. Deshalb: je Runde pro Anfangszeichen
+   (A–Z, 0–9) eine Zeile einer noch unbekannten Frage holen (_startswith + _nin) → in wenigen Abfragen alle Fragen. */
+const loadNisItems = () => nisItemsP ||= cached('nisitems:v4', async () => {
+  const known = new Map(), pre = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'];
+  for (let round = 0; round < 8; round++) {
+    const ids = JSON.stringify([...known.keys()]);
+    const q = pre.map((p, i) => `p${i}: responses(where:{ itemId:{ _startswith:"${p}"${known.size ? `, _nin:${ids}` : ''} } }, limit:1) { itemId itemText responseValueType }`).join(' ');
+    const d = await gql(`{ radiation { nis_survey { ${q} } } }`);
+    let added = 0;
+    for (const k in d.radiation.nis_survey) for (const r of d.radiation.nis_survey[k]) if (!known.has(r.itemId)) { known.set(r.itemId, r); added++; }
+    if (!added) break;
+  }
+  return [...known.values()].filter(r => ['categorical', 'boolean'].includes(r.responseValueType) && r.itemText && r.itemText.length > 12 && r.itemText.length < 260)
+    .map(r => [r.itemId, r.itemText]);
+}, 7 * 24 * 3600e3);
 /* Felder der Antworttabelle zur Laufzeit ermitteln (zusätzliche response*-Felder → Auswahl-Flag bei Mehrfachfragen) */
 let nisFieldsP = null;
 const loadNisFields = () => nisFieldsP ||= cached('nisfields:v1', async () => {
@@ -400,13 +408,15 @@ async function trText(txt) {
     }, 30 * 24 * 3600e3);
   } catch { return txt; }
 }
+const nisShown = new Set();
 async function nisEntry() {
   const items = await loadNisItems();
   if (!items.length) throw new Error('Keine NIS-Fragen gefunden');
   const extra = await loadNisFields().catch(e => { console.warn('NIS-Felder:', e); return []; });
   const diag = [];
   for (let i = 0; i < 10; i++) {
-    const [itemId, itemText] = pick(items);
+    const fresh = items.filter(([id]) => !nisShown.has(id)), [itemId, itemText] = pick(fresh.length ? fresh : items);
+    nisShown.add(itemId);
     let rows;
     try {
       const d = await gql(`query($i:String!){ radiation{ nis_survey{
@@ -416,7 +426,7 @@ async function nisEntry() {
     const info = `${itemId}: ${rows.length} Zeilen, Felder [${extra.join(',')}], Bsp ${JSON.stringify(rows[0] || {}).slice(0, 160)}`;
     if (!rows.length || rows.length >= 9999) { diag.push(info + ' → leer/zu gross'); continue; }
     const a = nisAggregate(rows, extra);
-    if (a.bars.length < 2 || a.bars.length > 9) { diag.push(info + ` → ${a.bars.length} Antworten`); continue; }
+    if (a.bars.length < 2) { diag.push(info + ` → ${a.bars.length} Antworten`); continue; }
     if (a.bars.every(b => b.pct > 99.5)) { diag.push(info + ' → überall 100 %'); continue; }
     const [q, ...txts] = await Promise.all([trText(itemText), ...a.bars.map(b => b.other ? b.text : trText(b.text))]);
     a.bars.forEach((b, k) => { b.orig = b.text; b.text = txts[k]; });
