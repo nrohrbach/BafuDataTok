@@ -75,3 +75,5 @@ Die Lärm-Karte zählt zusätzlich die Gebäude der Gemeinde nach Pegelklasse un
 
 
 **Lärm-Zählung (v2):** statt PMTiles-Kacheln (viele Requests, Rate-Limit 403) wird das GeoParquet der Collection per Range-Requests gelesen (hyparquet, nur Spalten `bbox`, `rating_level_db`, `limit_value_class`, Rowgroups über bbox-Statistik vorgefiltert). Darstellung als Tortendiagramm.
+
+**Agglomerations-Karte (Lärm):** Collection `noise/agglomeration-exposure` (85 Agglomerationen, GeoParquet 4,4 MB + PMTiles). Die Zahlen (Einwohnende/Wohnungen über dem Immissionsgrenzwert, Strasse/Bahn, tags/nachts/gesamt) werden ohne Geometrie per hyparquet gelesen und 7 Tage zwischengespeichert; Rang unter allen 85 wird im Browser berechnet. Karte: PMTiles-Polygone, gewählte Agglomeration rot umrandet. Tag und Nacht werden nicht addiert («gesamt» zählt jede Person einmal). Debug: `?only=agglo`.

@@ -548,6 +548,11 @@ async function initMap(card) {
     });
     return;
   }
+  if (card._agglo) {
+    const run = () => addAggloLayer(map, card).catch(e => console.warn('Agglo-Layer:', e));
+    map.isStyleLoaded() ? run() : map.once('load', run);
+    return;
+  }
   if (card._geom) {                                    // Baumkronen: Gemeindegrenze hervorheben, Umgebung leicht abdunkeln
     const g = await card._geom;
     if (g && mapOf.has(card)) {
@@ -951,12 +956,73 @@ function buildNis({ itemText, bars, n, multi, ordered }) {
 const rampOrdered = f => { const c = [[156,201,245],[74,163,255],[31,111,194],[16,64,122]], p = f * (c.length - 1), i = Math.min(Math.floor(p), c.length - 2), u = p - i;
   return '#' + c[i].map((v, k) => Math.round(v + (c[i + 1][k] - v) * u).toString(16).padStart(2, '0')).join(''); };
 
+/* ================== Lärm in Agglomerationen (Portolan: noise/agglomeration-exposure, 85 Zeilen) ================== */
+const AGGX = { de: { theme: 'Lärm · Agglomeration', kind: { road: 'Strassenlärm', rail: 'Bahnlärm' }, head: (p, n, k, r, m) => `${p} % der Einwohnenden der Agglomeration ${n} sind durch ${k} über dem Immissionsgrenzwert betroffen. Rang ${r} von ${m}.`,
+    hit: 'betroffen', rest: 'nicht betroffen', day: 'tags', night: 'nachts', all: 'gesamt', dw: 'Wohnungen', res: 'Einwohnende', note: 'Tag und Nacht nicht addieren: «gesamt» zählt jede Person einmal.', src: 'BAFU, Lärmmodell sonBASE 2021 · Auswertung nach Agglomeration (BFS 2020)' },
+  fr: { theme: 'Bruit · Agglomération', kind: { road: 'le bruit routier', rail: 'le bruit ferroviaire' }, head: (p, n, k, r, m) => `${p} % des habitants de l’agglomération ${n} sont exposés à ${k} au-dessus de la valeur limite d’immission. Rang ${r} sur ${m}.`,
+    hit: 'exposés', rest: 'non exposés', day: 'jour', night: 'nuit', all: 'total', dw: 'logements', res: 'habitants', note: 'Ne pas additionner jour et nuit : «total» compte chaque personne une fois.', src: 'OFEV, modèle sonBASE 2021 · évaluation par agglomération (OFS 2020)' },
+  it: { theme: 'Rumore · Agglomerato', kind: { road: 'il rumore stradale', rail: 'il rumore ferroviario' }, head: (p, n, k, r, m) => `Il ${p} % degli abitanti dell’agglomerato ${n} è esposto a ${k} sopra il valore limite d’immissione. Posto ${r} su ${m}.`,
+    hit: 'esposti', rest: 'non esposti', day: 'giorno', night: 'notte', all: 'totale', dw: 'abitazioni', res: 'abitanti', note: 'Non sommare giorno e notte: «totale» conta ogni persona una volta.', src: 'UFAM, modello sonBASE 2021 · valutazione per agglomerato (UST 2020)' },
+  en: { theme: 'Noise · Agglomeration', kind: { road: 'road noise', rail: 'rail noise' }, head: (p, n, k, r, m) => `${p} % of residents in the ${n} agglomeration are affected by ${k} above the immission limit value. Rank ${r} of ${m}.`,
+    hit: 'affected', rest: 'not affected', day: 'day', night: 'night', all: 'total', dw: 'dwellings', res: 'residents', note: 'Do not add day and night: “total” counts each person once.', src: 'FOEN, sonBASE 2021 noise model · by agglomeration (FSO 2020)' } }[lang] || null;
+const AGG_PQ = 'noise/agglomeration-exposure/agglomeration-exposure';
+const loadAgglo = () => cached('agglo:v1', async () => {
+  const { h, compressors } = await pqLibs(), base = await portolanBase();
+  const file = await h.asyncBufferFromUrl({ url: `${base}${AGG_PQ}.parquet` });
+  const cols = ['agglomeration_name', 'agglomeration_bfs_number', 'residents', 'dwellings', 'bbox'];
+  for (const k of ['road', 'rail']) for (const p of ['', '_day', '_night']) cols.push(`residents_above_limit_${k}${p}`, `dwellings_above_limit_${k}${p}`);
+  const rows = await new Promise((res, rej) => h.parquetRead({ file, compressors, columns: cols, rowFormat: 'object', onComplete: res }).catch(rej));
+  return rows.map(r => { const o = { ...r }; for (const k in o) if (typeof o[k] === 'bigint') o[k] = Number(o[k]);
+    if (o.bbox) o.bbox = { xmin: +o.bbox.xmin, ymin: +o.bbox.ymin, xmax: +o.bbox.xmax, ymax: +o.bbox.ymax }; return o; }).filter(r => r.residents > 0);
+}, 7 * 24 * 3600e3);
+async function aggloEntry() {
+  const rows = await loadAgglo(), kind = Math.random() < 0.7 ? 'road' : 'rail', share = r => r[`residents_above_limit_${kind}`] / r.residents;
+  const row = pick(rows), rank = [...rows].sort((a, b) => share(b) - share(a)).indexOf(row) + 1;
+  return { row, kind, rank, n: rows.length };
+}
+function buildAgglo({ row, kind, rank, n }) {
+  const X = AGGX, f = (k, p = '') => row[`${k}_above_limit_${kind}${p}`] ?? 0;
+  const tot = f('residents'), pct = v => row.residents ? v / row.residents * 100 : 0;
+  const sl = [{ v: tot, c: '#e0352b', l: X.hit }, { v: Math.max(row.residents - tot, 0), c: '#ffffff30', l: X.rest }];
+  const bar = (lab, v) => `<div style="display:flex;align-items:center;gap:8px;margin:3px 0;font-size:12px"><span style="width:52px;flex:none">${lab}</span>
+    <span style="flex:1;height:8px;background:#ffffff14;border-radius:3px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(pct(v), 100).toFixed(1)}%;background:#e0352b;border-radius:3px"></i></span>
+    <span style="width:104px;flex:none;text-align:right;font-variant-numeric:tabular-nums">${fmt(v, 0)} <span style="color:var(--muted)">(${fmt(pct(v), 1)} %)</span></span></div>`;
+  const card = document.createElement('section'); card.className = 'card';
+  card._agglo = { row, kind };
+  card.innerHTML = `<div class="map"></div><div class="shade">
+    <span class="theme">${esc(X.theme)}</span>
+    <h2>${esc(row.agglomeration_name)}</h2>
+    <p class="noise-lead"><b style="font-size:1.25em;color:var(--blue)">${fmt(pct(tot), 0)} %</b> ${esc(X.head(fmt(pct(tot), 0), row.agglomeration_name, X.kind[kind], rank, n)).replace(/^[\d.,’ ]+ % /, '')}</p>
+    <div style="display:flex;align-items:center;gap:14px;margin:6px 0"><div class="donut">${pieSvg(sl, row.residents)}</div>
+      <div style="font-size:12px;line-height:1.5">${sl.map(s => `<div><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${s.c};margin-right:6px"></i>${esc(s.l)} · ${fmt(s.v, 0)}</div>`).join('')}
+        <div style="color:var(--muted)">${esc(X.res)}: ${fmt(row.residents, 0)} · ${esc(X.dw)}: ${fmt(f('dwellings'), 0)} / ${fmt(row.dwellings, 0)}</div></div></div>
+    <div style="max-width:420px">${bar(X.day, f('residents', '_day'))}${bar(X.night, f('residents', '_night'))}${bar(X.all, tot)}
+      <div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(X.note)}</div></div>
+    <div class="meta"><span>${esc(X.src)}</span></div>
+    <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/collections/noise/agglomeration-exposure" target="_blank" rel="noopener">${t.openCat}</a>
+      <button class="sec" data-next>${t.next}</button></div></div>`;
+  return card;
+}
+async function addAggloLayer(map, card) {
+  const base = await portolanBase(), { row, kind } = card._agglo, dir = `${base}noise/agglomeration-exposure/`;
+  const st = await (await fetch(`${dir}styles/residents_above_limit_${kind}.json`).then(r => r.ok ? r : fetch(`${dir}styles/residents_above_limit_road.json`))).json();
+  const fill = st.layers.find(l => l.type === 'fill'), sl = fill?.['source-layer'] || 'agglomeration-exposure';
+  map.addSource('agg', { type: 'vector', url: `pmtiles://${dir}agglomeration-exposure.pmtiles`, attribution: 'Bundesamt für Umwelt BAFU' });
+  map.addLayer({ id: 'agg-fill', type: 'fill', source: 'agg', 'source-layer': sl, paint: { 'fill-color': fill?.paint?.['fill-color'] || '#e0352b', 'fill-opacity': 0.45 } });
+  map.addLayer({ id: 'agg-line', type: 'line', source: 'agg', 'source-layer': sl, paint: { 'line-color': '#ffffff', 'line-width': 0.6, 'line-opacity': 0.6 } });
+  map.addLayer({ id: 'agg-sel', type: 'line', source: 'agg', 'source-layer': sl, filter: ['==', ['get', 'agglomeration_bfs_number'], row.agglomeration_bfs_number],
+    paint: { 'line-color': '#d8232a', 'line-width': 3 } });
+  const b = row.bbox, a = lv95ToWgs(b.xmin, b.ymin), c = lv95ToWgs(b.xmax, b.ymax);
+  if (a && c) map.fitBounds([a, c], { padding: { top: 90, bottom: 400, left: 30, right: 30 }, maxZoom: 12, duration: 1600 });
+}
+
 /* ================== Endlos-Feed ================== */
 let loading = false;
 const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird für die Sitzung deaktiviert
   hydro:   { w: 40, make: async () => buildHydro(await hydroEntry()) },
   tree:    { w: 22, make: async () => buildTree(await treeEntry()) },
   // nis: { w: 13, make: async () => buildNis(await nisEntry()) },   // deaktiviert: Kodierung von «gewählt» in den Antworten unklar (siehe README)
+  agglo:   { w: 18, make: async () => buildAgglo(await aggloEntry()) },
   noise:   { w: 35, make: async () => buildNoise(await noiseEntry()) },
   nawa:    { w: 20, make: async () => buildNawa(await nawaEntry()) },
   profile: { w: 15, make: async () => buildProfile(await profileEntry()) }
