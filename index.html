@@ -499,7 +499,7 @@ const mapObserver = new IntersectionObserver(entries => {
 }, { root: feed, rootMargin: '100% 0px' });
 
 async function initMap(card) {
-  if (!window.maplibregl) { addEventListener('load', () => mapOf.has(card) || initMap(card), { once: true }); return; }
+  if (!window.maplibregl || !window.pmtiles) { addEventListener('load', () => mapOf.has(card) || initMap(card), { once: true }); return; }   // beide deferred Skripte abwarten
   if (window.pmtiles && !initMap.pm) { maplibregl.addProtocol('pmtiles', new pmtiles.Protocol().tile); initMap.pm = true; }
   const el = card.querySelector('.map');
   const map = new maplibregl.Map({ container: el, style: CONFIG.basemapStyle, attributionControl: { compact: true },
@@ -557,7 +557,7 @@ async function initMap(card) {
         if (card._noise) {
           const show = m => { const el = card.querySelector('.noise-legend'); if (el) el.innerHTML = `<span style="color:#ff9a9a">${esc(m)}</span>`; console.warn('Lärm-Layer:', m); };
           addNoiseLayer(map, card).catch(e => show('Lärm-Daten nicht ladbar: ' + (e.message || e)));
-          map.on('error', ev => { const m = String(ev.error?.message || ev.error || ''); if (/pmtiles|noise|range|fetch/i.test(m)) show('Kartenkacheln: ' + m.slice(0, 140)); });
+          map.on('error', ev => { const m = String(ev.error?.message || ev.error || ''); if (ev.sourceId === 'noise' || /pmtiles|noise|range|fetch|protocol/i.test(m)) show('Kartenkacheln: ' + m.slice(0, 160)); });
         }
         map.fitBounds(geomBounds(g), { padding: { top: 90, bottom: 340, left: 30, right: 30 }, maxZoom: card._noise ? 14.5 : 15, duration: 1600 });
       };
@@ -619,6 +619,7 @@ async function addNoiseLayer(map, card) {
       const lab = v == null ? `&lt;${nx}` : nx == null ? `≥${v}` : `${v}–${nx}`;
       return `<span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px"><i style="display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:${c}"></i>${lab}</span>`; }).join('') + '<span>dB(A)</span>';
   }
+  map.once('idle', () => console.info('Lärm-Layer', slug, 'source-layer=' + (layer['source-layer'] || slug), 'sichtbare Punkte:', map.queryRenderedFeatures({ layers: ['noise-pts'] }).length));
   map.on('click', 'noise-pts', e => {
     const p = e.features?.[0]?.properties; if (!p) return;
     new maplibregl.Popup({ closeButton: false, maxWidth: '240px' }).setLngLat(e.lngLat).setHTML(
