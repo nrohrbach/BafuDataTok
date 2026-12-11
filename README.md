@@ -75,5 +75,3 @@ Die Lärm-Karte zählt zusätzlich die Gebäude der Gemeinde nach Pegelklasse un
 
 
 **Lärm-Zählung (v2):** statt PMTiles-Kacheln (viele Requests, Rate-Limit 403) wird das GeoParquet der Collection per Range-Requests gelesen (hyparquet, nur Spalten `bbox`, `rating_level_db`, `limit_value_class`, Rowgroups über bbox-Statistik vorgefiltert). Darstellung als Tortendiagramm.
-
-**Umgebung (📍):** Der Knopf oben rechts fragt einmalig den Standort ab (Geolocation-API, bleibt im Browser) und lädt die App neu. Danach stammen Hydro-Stationen und NAWA-Messstellen aus 20 km Umkreis (bei weniger als 3 Treffern die 12 nächsten), Baumkronen- und Lärm-Karten aus den Gemeinden im Umkreis (swisstopo-Identify auf dem Gemeindelayer). Querprofile haben keine Koordinatenliste und entfallen in diesem Modus. Erneutes Tippen schaltet auf die ganze Schweiz zurück.
