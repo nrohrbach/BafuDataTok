@@ -56,6 +56,12 @@
   .chart .dot { position:absolute; width:11px; height:11px; border-radius:50%; background:#fff; border:2px solid #4aa3ff; transform:translate(-50%,-50%); display:none; pointer-events:none; }
   .chart .tip { position:absolute; bottom:calc(100% - 6px); transform:translateX(-50%); background:#000d; color:#fff; font-size:12px; padding:3px 8px;
     border-radius:6px; white-space:nowrap; display:none; pointer-events:none; z-index:3; }
+  .donut { position:relative; flex:none; width:120px; height:120px; }
+  .donut svg { display:block; transform:rotate(-90deg); touch-action:none; cursor:crosshair; }
+  .donut circle { transition:opacity .15s; }
+  .noise-tip { position:absolute; left:0; bottom:calc(100% + 4px); background:#000d; color:#fff; font-size:12px; padding:3px 8px;
+    border-radius:6px; white-space:nowrap; display:none; pointer-events:none; z-index:3; }
+  .noise-row { cursor:pointer; touch-action:pan-y; user-select:none; -webkit-user-select:none; transition:opacity .15s; }
   .legend { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); max-width:420px; margin:0 0 8px; }
   .legend i { flex:1; height:8px; border-radius:4px; }
   .meta { font-size:12px; color:var(--muted); display:flex; flex-wrap:wrap; gap:4px 14px; margin-bottom:12px; }
@@ -160,13 +166,13 @@ const NISX = {
 };
 Object.assign(t, NISX[lang]);
 const NOISEX = {
-  de:{ noiseHead:(o, n) => `${o} von ${n} Gebäuden liegen über dem Immissionsgrenzwert.`, noiseCount:'Zähle Gebäude …', noiseNone:'Keine Gebäudezählung möglich', noiseTheme:'Lärm · Portolan-Katalog', noiseIn:'in', noiseText:'Gebäude nach Beurteilungspegel Lr, Stand 2021. Tippe auf einen Punkt für den Wert.', noiseSrc:'BAFU, Lärmmodell sonBASE 2021 · statistisch, nicht rechtsverbindlich',
+  de:{ igw:(p) => `Immissionsgrenzwert ${p === 'day' ? 'tags' : 'nachts'} (LSV, Wohnräume)`, overN:n => `${n} über IGW`, noiseHead:(o, n) => `${o} von ${n} Gebäuden liegen über dem Immissionsgrenzwert.`, noiseCount:'Zähle Gebäude …', noiseNone:'Keine Gebäudezählung möglich', noiseTheme:'Lärm · Portolan-Katalog', noiseIn:'in', noiseText:'Gebäude nach Beurteilungspegel Lr, Stand 2021. Tippe auf einen Punkt für den Wert.', noiseSrc:'BAFU, Lärmmodell sonBASE 2021 · statistisch, nicht rechtsverbindlich',
        noiseTitles:{ 'road-day':'Strassenlärm tagsüber', 'road-night':'Strassenlärm nachts', 'rail-day':'Bahnlärm tagsüber', 'rail-night':'Bahnlärm nachts' }, openCat:'Im Portolan-Katalog', limit:'Grenzwert', use:'Nutzung' },
-  fr:{ noiseHead:(o, n) => `${o} bâtiments sur ${n} dépassent la valeur limite d’immission.`, noiseCount:'Comptage des bâtiments …', noiseNone:'Comptage impossible', noiseTheme:'Bruit · Catalogue Portolan', noiseIn:'à', noiseText:'Niveau d’évaluation Lr aux bâtiments, état 2021. Touchez un point pour la valeur.', noiseSrc:'OFEV, modèle sonBASE 2021 · statistique, non contraignant',
+  fr:{ igw:(p) => `Valeur limite d’immission ${p === 'day' ? 'de jour' : 'de nuit'} (OPB, locaux d’habitation)`, overN:n => `${n} au-dessus de la VLI`, noiseHead:(o, n) => `${o} bâtiments sur ${n} dépassent la valeur limite d’immission.`, noiseCount:'Comptage des bâtiments …', noiseNone:'Comptage impossible', noiseTheme:'Bruit · Catalogue Portolan', noiseIn:'à', noiseText:'Niveau d’évaluation Lr aux bâtiments, état 2021. Touchez un point pour la valeur.', noiseSrc:'OFEV, modèle sonBASE 2021 · statistique, non contraignant',
        noiseTitles:{ 'road-day':'Bruit routier de jour', 'road-night':'Bruit routier de nuit', 'rail-day':'Bruit ferroviaire de jour', 'rail-night':'Bruit ferroviaire de nuit' }, openCat:'Dans le catalogue Portolan', limit:'Valeur limite', use:'Utilisation' },
-  it:{ noiseHead:(o, n) => `${o} edifici su ${n} superano il valore limite d’immissione.`, noiseCount:'Conteggio degli edifici …', noiseNone:'Conteggio non possibile', noiseTheme:'Rumore · Catalogo Portolan', noiseIn:'a', noiseText:'Livello di valutazione Lr agli edifici, stato 2021. Tocca un punto per il valore.', noiseSrc:'UFAM, modello sonBASE 2021 · statistico, non vincolante',
+  it:{ igw:(p) => `Valore limite d’immissione ${p === 'day' ? 'di giorno' : 'di notte'} (OIF, locali abitativi)`, overN:n => `${n} sopra il VLI`, noiseHead:(o, n) => `${o} edifici su ${n} superano il valore limite d’immissione.`, noiseCount:'Conteggio degli edifici …', noiseNone:'Conteggio non possibile', noiseTheme:'Rumore · Catalogo Portolan', noiseIn:'a', noiseText:'Livello di valutazione Lr agli edifici, stato 2021. Tocca un punto per il valore.', noiseSrc:'UFAM, modello sonBASE 2021 · statistico, non vincolante',
        noiseTitles:{ 'road-day':'Rumore stradale di giorno', 'road-night':'Rumore stradale di notte', 'rail-day':'Rumore ferroviario di giorno', 'rail-night':'Rumore ferroviario di notte' }, openCat:'Nel catalogo Portolan', limit:'Valore limite', use:'Utilizzo' },
-  en:{ noiseHead:(o, n) => `${o} of ${n} buildings exceed the immission limit value.`, noiseCount:'Counting buildings …', noiseNone:'Building count not possible', noiseTheme:'Noise · Portolan catalog', noiseIn:'in', noiseText:'Rating level Lr at buildings, 2021. Tap a point for its value.', noiseSrc:'FOEN, sonBASE 2021 noise model · statistical, not legally binding',
+  en:{ igw:(p) => `Immission limit value, ${p} (Noise Abatement Ordinance, living space)`, overN:n => `${n} above limit`, noiseHead:(o, n) => `${o} of ${n} buildings exceed the immission limit value.`, noiseCount:'Counting buildings …', noiseNone:'Building count not possible', noiseTheme:'Noise · Portolan catalog', noiseIn:'in', noiseText:'Rating level Lr at buildings, 2021. Tap a point for its value.', noiseSrc:'FOEN, sonBASE 2021 noise model · statistical, not legally binding',
        noiseTitles:{ 'road-day':'Road noise, day', 'road-night':'Road noise, night', 'rail-day':'Rail noise, day', 'rail-night':'Rail noise, night' }, openCat:'In the Portolan catalog', limit:'Limit class', use:'Use' }
 };
 Object.assign(t, NOISEX[lang]);
@@ -634,7 +640,7 @@ async function noiseStats(slug, g, items) {
   const file = await h.asyncBufferFromUrl({ url }), meta = await h.parquetMetadataAsync(file);
   const rings = outerRings(g), bb = geomBounds(g);
   const corners = [[bb.getWest(), bb.getSouth()], [bb.getEast(), bb.getNorth()]];
-  const bins = items.map(() => 0), cls = {}; let total = 0, over = 0, haveClass = false, read = 0, skipped = 0;
+  const bins = items.map(() => 0), overBins = items.map(() => 0), es = {}, cls = {}; let total = 0, over = 0, haveClass = false, read = 0, skipped = 0;
   const binOf = v => { let b = 0; for (let i = 1; i < items.length; i++) if (v >= items[i][0]) b = i; return b; };
   // LV95-Bounding-Box der Gemeinde (grosszügig, aus WGS84-Ecken rückgerechnet über Näherung: ±0.0001° ≈ 10 m Puffer ignorierbar)
   const lvBox = wgsBoxToLv(bb);
@@ -647,21 +653,25 @@ async function noiseStats(slug, g, items) {
         (Number(xb.max_value) < lvBox.x0 || Number(xa.min_value) > lvBox.x1 || Number(yb.max_value) < lvBox.y0 || Number(ya.min_value) > lvBox.y1)) { skipped++; continue; }
     read++;
     const rows = await new Promise((res, rej) => h.parquetRead({ file, metadata: meta, compressors, rowStart: start, rowEnd: start + n,
-      columns: ['bbox', 'rating_level_db', 'limit_value_class'], rowFormat: 'object', onComplete: res }).catch(rej));
+      columns: ['bbox', 'rating_level_db', 'limit_value_class', 'sensitivity_level'], rowFormat: 'object', onComplete: res }).catch(rej));
     for (const r of rows) {
       let x = r.bbox?.xmin, y = r.bbox?.ymin; if (x == null || y == null) continue;
       if (x < 2e6) [x, y] = [y, x];                                          // x/y-Konvention tolerieren
       if (x < lvBox.x0 || x > lvBox.x1 || y < lvBox.y0 || y > lvBox.y1) continue;
       const ll = lv95ToWgs(+x, +y); if (!ll || !rings.some(ring => inRing(ll[0], ll[1], ring))) continue;
       total++;
-      if (r.rating_level_db != null) bins[binOf(+r.rating_level_db)]++;
+      const bin = r.rating_level_db != null ? binOf(+r.rating_level_db) : -1;
+      if (bin >= 0) bins[bin]++;
+      const lvl = /^ES(IV|I{1,3})$/.exec(String(r.sensitivity_level || '').replace(/\s/g, ''))?.[1];
+      if (lvl) es[lvl] = (es[lvl] || 0) + 1;
+      if (bin >= 0 && /IGW|AW/.test(r.limit_value_class || '')) overBins[bin]++;
       if (r.limit_value_class) { haveClass = true; cls[r.limit_value_class] = (cls[r.limit_value_class] || 0) + 1; if (/IGW|AW/.test(r.limit_value_class)) over++; }
     }
   }
   console.info(`Lärm-Statistik: Rowgroups gelesen ${read}, übersprungen ${skipped}, Gebäude ${total}`);
   if (!total) throw new Error('keine Gebäude in der Gemeinde');
   if (!haveClass) over = bins.slice(Math.max(1, items.length - 2)).reduce((a, b) => a + b, 0);
-  return { total, over, bins, cls };
+  return { total, over, bins, overBins, es, cls };
 }
 /* WGS84-Bounding-Box → LV95-Bounding-Box (Näherung über die vier Ecken, mit 200 m Puffer) */
 function wgsBoxToLv(bb) {
@@ -675,11 +685,55 @@ function wgsBoxToLv(bb) {
   const xs = c.map(v => v[0]), ys = c.map(v => v[1]);
   return { x0: Math.min(...xs) - 200, x1: Math.max(...xs) + 200, y0: Math.min(...ys) - 200, y1: Math.max(...ys) + 200 };
 }
-/* Tortendiagramm (SVG) mit Legende */
+/* Immissionsgrenzwerte Lr in dB(A) nach LSV Anhang 3 (Strasse) und 4 (Eisenbahn), identisch für beide */
+const IGW = { day:{ I:55, II:60, III:65, IV:70 }, night:{ I:45, II:50, III:55, IV:60 } };
+/* Ring-Diagramm (SVG); der rote Aussenrand zeigt den Anteil über dem Immissionsgrenzwert */
 function pieSvg(slices, total) {
-  const R = 54, C = 2 * Math.PI * R; let off = 0;
-  const arcs = slices.filter(s => s.v > 0).map(s => { const len = s.v / total * C, d = `<circle r="${R}" cx="70" cy="70" fill="none" stroke="${s.c}" stroke-width="32" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"><title>${esc(s.l)}: ${fmt(s.v, 0)}</title></circle>`; off += len; return d; }).join('');
-  return `<svg viewBox="0 0 140 140" width="120" height="120" style="flex:none;transform:rotate(-90deg)">${arcs}</svg>`;
+  const arc = (R, w, from, v, col, i) => { const C = 2 * Math.PI * R, len = v / total * C;
+    return `<circle data-i="${i}" r="${R}" cx="70" cy="70" fill="none" stroke="${col}" stroke-width="${w}" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}" stroke-dashoffset="${(-from / total * C).toFixed(2)}"/>`; };
+  let off = 0, out = '';
+  slices.forEach((s, i) => {
+    if (!s.v) return;
+    out += arc(48, 30, off, s.v, s.c, i);
+    if (s.over) out += arc(66, 5, off, s.over, '#ff3b30', i);
+    off += s.v;
+  });
+  return `<svg viewBox="0 0 140 140" width="120" height="120">${out}</svg>`;
+}
+/* Interaktion wie bei den Liniendiagrammen: Maus = Hover, Touch = Antippen/Wischen; hebt auch die Punkte auf der Karte hervor */
+function wireDonut(box, slices, total, card) {
+  const wrap = box.querySelector('.donut'), svg = wrap.querySelector('svg'), tip = box.querySelector('.noise-tip');
+  const rows = [...box.querySelectorAll('.noise-row')];
+  let timer = null;
+  const mark = i => {
+    svg.querySelectorAll('circle').forEach(c => c.style.opacity = i == null || +c.dataset.i === i ? 1 : .25);
+    rows.forEach(r => r.style.opacity = i == null || +r.dataset.i === i ? 1 : .4);
+    card._hlNoise && card._hlNoise(i == null ? null : slices[i]);
+  };
+  const show = i => {
+    clearTimeout(timer);
+    const s = slices[i];
+    tip.textContent = `${s.l} · ${fmt(s.v, 0)} (${fmt(s.v / total * 100, 0)} %) · ${t.overN(fmt(s.over, 0))}`;
+    tip.style.display = 'block';
+    mark(i);
+  };
+  const hide = delay => { clearTimeout(timer); timer = setTimeout(() => { tip.style.display = 'none'; mark(null); }, delay); };
+  const atAngle = e => {
+    const r = svg.getBoundingClientRect();
+    let f = Math.atan2(e.clientX - r.left - r.width / 2, -(e.clientY - r.top - r.height / 2)) / (2 * Math.PI);   // 0 = oben, im Uhrzeigersinn
+    if (f < 0) f += 1;
+    let sum = 0;
+    for (let i = 0; i < slices.length; i++) { sum += slices[i].v; if (slices[i].v && f * total <= sum) return show(i); }
+  };
+  const bind = (el, fn) => {
+    el.addEventListener('pointerdown', fn);
+    el.addEventListener('pointermove', fn);
+    el.addEventListener('pointerup', e => hide(e.pointerType === 'mouse' ? 0 : 1500));
+    el.addEventListener('pointerleave', e => hide(e.pointerType === 'mouse' ? 0 : 1500));
+    el.addEventListener('pointercancel', () => hide(300));
+  };
+  bind(svg, atAngle);
+  rows.forEach(r => bind(r, () => show(+r.dataset.i)));
 }
 async function runNoiseStats(card, g) {
   const items = card._noiseItems, lead = card.querySelector('.noise-lead'), box = card.querySelector('.noise-legend');
@@ -687,14 +741,20 @@ async function runNoiseStats(card, g) {
   const keep = lead.textContent;
   lead.textContent = t.noiseCount;
   try {
-    const st = await cached(`noisestat:v2:${card._noise.slug}:${card._noise.bfs}`, () => noiseStats(card._noise.slug, g, items), 7 * 24 * 3600e3);
+    const st = await cached(`noisestat:v3:${card._noise.slug}:${card._noise.bfs}`, () => noiseStats(card._noise.slug, g, items), 7 * 24 * 3600e3);
     const pct = v => st.total ? v / st.total * 100 : 0;
     lead.innerHTML = `<b style="font-size:1.25em;color:var(--blue)">${fmt(pct(st.over), 0)} %</b> ${esc(t.noiseHead(fmt(st.over, 0), fmt(st.total, 0)))}`;
     const sl = items.map(([v, c], i) => { const nx = items[i + 1]?.[0];
-      return { v: st.bins[i], c, l: (i === 0 ? `<${nx}` : nx == null ? `≥${v}` : `${v}–${nx}`) + ' dB' }; });
-    box.style.display = 'flex'; box.style.alignItems = 'center'; box.style.gap = '14px'; box.style.flexWrap = 'nowrap';
-    box.innerHTML = pieSvg(sl, st.total) + `<div style="font-size:12px;line-height:1.5">${sl.filter(s => s.v > 0).map(s =>
-      `<div><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${s.c};margin-right:6px"></i>${esc(s.l)} · ${fmt(s.v, 0)} <span style="color:var(--muted)">(${fmt(pct(s.v), 0)} %)</span></div>`).join('')}</div>`;
+      return { v: st.bins[i], over: st.overBins[i], lo: v, hi: nx, c, l: (i === 0 ? `<${nx}` : nx == null ? `≥${v}` : `${v}–${nx}`) + ' dB' }; });
+    const period = card._noise.slug.includes('night') ? 'night' : 'day';
+    const levels = Object.keys(IGW[period]).filter(k => st.es[k]);
+    const limits = (levels.length ? levels : ['II', 'III']).map(k => `<span style="white-space:nowrap">ES ${k}: <b style="color:var(--fg)">${IGW[period][k]} dB(A)</b></span>`).join(' · ');
+    box.style.display = 'block';
+    box.innerHTML = `<div style="position:relative;display:flex;align-items:center;gap:14px"><div class="noise-tip"></div>
+      <div class="donut">${pieSvg(sl, st.total)}</div><div style="font-size:12px;line-height:1.5">${sl.map((s, i) => s.v > 0 ?
+      `<div class="noise-row" data-i="${i}"><i style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${s.c};margin-right:6px"></i>${esc(s.l)} · ${fmt(s.v, 0)} <span style="color:var(--muted)">(${fmt(pct(s.v), 0)} %)</span></div>` : '').join('')}</div></div>
+      <div style="margin-top:8px"><i style="display:inline-block;width:14px;height:4px;background:#ff3b30;margin-right:6px;vertical-align:middle"></i>${esc(t.igw(period))}: ${limits}</div>`;
+    wireDonut(box, sl, st.total, card);
   } catch (e) { console.warn('Lärm-Statistik:', e); lead.textContent = keep; box.insertAdjacentHTML('beforeend', `<span style="color:var(--muted)">${esc(t.noiseNone)}: ${esc(e.message || e)}</span>`); }
 }
 async function addNoiseLayer(map, card) {
@@ -716,6 +776,13 @@ async function addNoiseLayer(map, card) {
   }
   map.once('idle', () => console.info('Lärm-Layer', slug, 'source-layer=' + (layer['source-layer'] || slug), 'sichtbare Punkte:', map.queryRenderedFeatures({ layers: ['noise-pts'] }).length));
   card._noiseItems = items;
+  const baseOpacity = layer.paint?.['circle-opacity'] ?? 1;
+  card._hlNoise = s => {
+    if (mapOf.get(card) !== map || !map.getLayer('noise-pts')) return;       // Karte wurde inzwischen abgebaut
+    const v = ['get', 'rating_level_db'];
+    map.setPaintProperty('noise-pts', 'circle-opacity', !s ? baseOpacity :
+      ['case', ['all', ...(isFinite(s.lo) ? [['>=', v, s.lo]] : []), ...(s.hi != null ? [['<', v, s.hi]] : [])], 1, 0.08]);
+  };
   map.on('click', 'noise-pts', e => {
     const p = e.features?.[0]?.properties; if (!p) return;
     new maplibregl.Popup({ closeButton: false, maxWidth: '240px' }).setLngLat(e.lngLat).setHTML(
