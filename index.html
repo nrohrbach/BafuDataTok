@@ -1011,7 +1011,7 @@ function buildAgglo({ row, kind, rank, n }) {
     <div style="max-width:420px">${bar(X.day, f('residents', '_day'))}${bar(X.night, f('residents', '_night'))}
       <div style="font-size:11px;color:var(--muted);margin-top:2px">${esc(X.note)}</div></div>
     <div class="meta"><span>${esc(X.src)}</span></div>
-    <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/collections/noise/agglomeration-exposure" target="_blank" rel="noopener">${t.openCat}</a>
+    <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/noise/agglomeration-exposure/collection.json" target="_blank" rel="noopener">${t.openCat}</a>
       <button class="sec" data-next>${t.next}</button></div></div>`;
   return card;
 }
