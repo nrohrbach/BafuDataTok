@@ -605,7 +605,7 @@ function buildNoise({ row, key, slug }) {
     <p class="noise-lead">${esc(t.noiseText)}</p>
     <div class="legend noise-legend" style="flex-wrap:wrap"></div>
     <div class="meta"><span>${esc(t.noiseSrc)}</span></div>
-    <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/collections/noise/${slug}" target="_blank" rel="noopener">${t.openCat}</a>
+    <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/noise/${slug}/collection.json" target="_blank" rel="noopener">${t.openCat}</a>
       <button class="sec" data-next>${t.next}</button></div></div>`;
   return card;
 }
