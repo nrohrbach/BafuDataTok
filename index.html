@@ -59,6 +59,25 @@
   .maplibregl-map .maplibregl-popup-content { color:#111; font-size:13px; line-height:1.45; }
   .donut { position:relative; flex:none; width:120px; height:120px; }
   .donut svg { display:block; transform:rotate(-90deg); touch-action:none; cursor:crosshair; }
+  .card.quiz { display:flex; align-items:center; justify-content:center; padding:72px 18px 28px; }
+  .qbox { width:100%; max-width:520px; }
+  .qbox h2 { font-size:22px; line-height:1.25; margin:6px 0 16px; }
+  .qopts { display:grid; gap:12px; }
+  .qopt { position:relative; overflow:hidden; text-align:left; background:#ffffff12; color:var(--fg); border:2px solid #ffffff22; border-radius:14px; padding:14px 16px; font:inherit; cursor:pointer; }
+  .qopt b { display:block; font-size:18px; } .qopt small { display:block; color:var(--muted); margin-top:2px; font-size:12px; }
+  .qopt .qval { display:none; margin-top:8px; font-size:20px; font-weight:700; font-variant-numeric:tabular-nums; }
+  .qopt .qbar { display:none; position:absolute; left:0; bottom:0; height:5px; background:var(--blue); }
+  .qopt.shown .qval, .qopt.shown .qbar { display:block; }
+  .qopt.win { border-color:#34c759; background:#34c75922; } .qopt.win .qbar { background:#34c759; }
+  .qopt.bad { border-color:#ff453a; background:#ff453a22; } .qopt.bad .qbar { background:#ff453a; }
+  .qres { min-height:26px; margin:12px 0 4px; font-size:16px; font-weight:700; }
+  #score { font-size:12px; margin-right:8px; padding:3px 8px; border-radius:10px; background:#0008; border:1px solid #fff3; display:none; }
+  #start { position:fixed; inset:0; z-index:18; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px; text-align:center;
+    background:radial-gradient(120% 90% at 50% 0%, #1b4d3a 0%, var(--bg) 70%); }
+  #start h2 { font-size:30px; margin:0 0 4px; } #start p.sub { color:var(--muted); margin:0 0 14px; max-width:340px; }
+  #start button { width:100%; max-width:340px; padding:16px 18px; border-radius:16px; border:2px solid #ffffff26; background:#ffffff12; color:var(--fg); font:inherit; cursor:pointer; text-align:left; }
+  #start button b { display:block; font-size:19px; } #start button span { display:block; color:var(--muted); font-size:13px; margin-top:3px; }
+  #start button.main { background:var(--accent); border-color:var(--accent); } #start button.main span { color:#ffe3e3; }
   .donut.sm { width:92px; height:92px; } .donut.sm svg { width:100%; height:100%; }
   .donut circle { transition:opacity .15s; }
   .noise-tip { position:absolute; left:0; bottom:calc(100% + 4px); background:#000d; color:#fff; font-size:12px; padding:3px 8px;
@@ -93,8 +112,8 @@
 </head>
 <body>
 <header>
-  <h1><span>BAFU</span> DataTok</h1>
-  <div class="lang" id="lang"></div>
+  <h1 id="home" style="cursor:pointer" title="Startseite"><span>BAFU</span> DataTok</h1>
+  <div style="display:flex;align-items:center"><span id="score"></span><div class="lang" id="lang"></div></div>
 </header>
 <div class="hint">scrollen · zufällige Umweltdaten</div>
 <div id="feed"></div>
@@ -1045,6 +1064,121 @@ async function addAggloLayer(map, card) {
   if (a && c) map.fitBounds([a, c], { padding: { top: 90, bottom: 400, left: 30, right: 30 }, maxZoom: 12, duration: 1600 });
 }
 
+/* ================== Quiz-Modus: immer zwei Werte vergleichen ================== */
+const QZX = { de: { theme: 'Quiz · Vergleich', ok: 'Richtig!', no: 'Leider falsch.', pts: 'Punkte',
+    q: { WT: 'Welches Gewässer ist gerade wärmer?', Q: 'Wo fliesst gerade mehr Wasser?', canopy: 'Welche Gemeinde hat mehr Baumkronen im Siedlungsgebiet?', summer: 'Welche Gemeinde hat mehr Sommertage?',
+         road: 'Wo ist ein grösserer Anteil der Einwohnenden von Strassenlärm über dem Grenzwert betroffen?', rail: 'Wo ist ein grösserer Anteil der Einwohnenden von Bahnlärm über dem Grenzwert betroffen?',
+         nawa: n => `Wo ist der Wert für «${n}» höher?`, width: 'Welches Flussprofil ist breiter?' },
+    src: { hydro: 'BAFU Hydrologie, Stundenmittel', tree: 'BAFU Klima, Baumkronenbedeckung', agglo: 'BAFU, Lärmmodell sonBASE 2021 · nach Agglomeration', nawa: 'BAFU NAWA Trend', profile: 'BAFU Flussvermessung' },
+    startQuiz: 'Quiz', startQuizSub: 'Zwei Werte vergleichen – wer liegt höher?', startFeed: 'Zufällige Kacheln', startFeedSub: 'Endlos scrollen durch Umweltdaten', startSub: 'Umweltdaten der Schweiz entdecken', agg: 'Agglomeration', home: 'Startseite' },
+  fr: { theme: 'Quiz · Comparaison', ok: 'Correct !', no: 'Raté.', pts: 'points',
+    q: { WT: 'Quel cours d’eau est le plus chaud en ce moment ?', Q: 'Où coule le plus d’eau en ce moment ?', canopy: 'Quelle commune a le plus de couronnes d’arbres en zone bâtie ?', summer: 'Quelle commune a le plus de jours d’été ?',
+         road: 'Où une plus grande part des habitants est-elle exposée au bruit routier au-dessus de la valeur limite ?', rail: 'Où une plus grande part des habitants est-elle exposée au bruit ferroviaire au-dessus de la valeur limite ?',
+         nawa: n => `Où la valeur de « ${n} » est-elle plus élevée ?`, width: 'Quel profil de rivière est le plus large ?' },
+    src: { hydro: 'OFEV Hydrologie, moyennes horaires', tree: 'OFEV Climat, couverture arborée', agglo: 'OFEV, modèle sonBASE 2021 · par agglomération', nawa: 'OFEV NAWA Trend', profile: 'OFEV levés de cours d’eau' },
+    startQuiz: 'Quiz', startQuizSub: 'Comparer deux valeurs – laquelle est la plus haute ?', startFeed: 'Cartes aléatoires', startFeedSub: 'Faire défiler les données environnementales', startSub: 'Découvrir les données environnementales suisses', agg: 'Agglomération', home: 'Accueil' },
+  it: { theme: 'Quiz · Confronto', ok: 'Giusto!', no: 'Sbagliato.', pts: 'punti',
+    q: { WT: 'Quale corso d’acqua è più caldo ora?', Q: 'Dove scorre più acqua ora?', canopy: 'Quale comune ha più chiome d’albero nell’area edificata?', summer: 'Quale comune ha più giorni estivi?',
+         road: 'Dove una quota maggiore di abitanti è esposta al rumore stradale sopra il valore limite?', rail: 'Dove una quota maggiore di abitanti è esposta al rumore ferroviario sopra il valore limite?',
+         nawa: n => `Dove il valore di «${n}» è più alto?`, width: 'Quale profilo fluviale è più largo?' },
+    src: { hydro: 'UFAM Idrologia, medie orarie', tree: 'UFAM Clima, copertura arborea', agglo: 'UFAM, modello sonBASE 2021 · per agglomerato', nawa: 'UFAM NAWA Trend', profile: 'UFAM rilievi fluviali' },
+    startQuiz: 'Quiz', startQuizSub: 'Confronta due valori – quale è più alto?', startFeed: 'Schede casuali', startFeedSub: 'Scorri all’infinito tra i dati ambientali', startSub: 'Scopri i dati ambientali svizzeri', agg: 'Agglomerato', home: 'Home' },
+  en: { theme: 'Quiz · Compare', ok: 'Correct!', no: 'Wrong.', pts: 'points',
+    q: { WT: 'Which water body is warmer right now?', Q: 'Where is more water flowing right now?', canopy: 'Which municipality has more tree canopy in its built-up area?', summer: 'Which municipality has more summer days?',
+         road: 'Where is a larger share of residents affected by road noise above the limit?', rail: 'Where is a larger share of residents affected by rail noise above the limit?',
+         nawa: n => `Where is the value for “${n}” higher?`, width: 'Which river cross-section is wider?' },
+    src: { hydro: 'FOEN hydrology, hourly means', tree: 'FOEN climate, tree canopy', agglo: 'FOEN, sonBASE 2021 noise model · by agglomeration', nawa: 'FOEN NAWA Trend', profile: 'FOEN river surveys' },
+    startQuiz: 'Quiz', startQuizSub: 'Compare two values – which one is higher?', startFeed: 'Random cards', startFeedSub: 'Scroll endlessly through environmental data', startSub: 'Discover Swiss environmental data', agg: 'Agglomeration', home: 'Home' } }[lang];
+const QS = { ok: 0, n: 0 };
+const farEnough = (a, b, rel, abs = 0) => Math.abs(a - b) >= Math.max(abs, rel * Math.max(Math.abs(a), Math.abs(b)));
+async function hydroLatest(st, p) {
+  const from = new Date(Date.now() - 6 * 3600e3).toISOString().slice(0, 19) + 'Z';
+  const d = await gql(`query($no:String!, $from:AWSDateTime!){ water{ observations{
+      data_1hour_mean(where:{ station:{ no:{ _eq:$no } }, timestamp:{ _gte:$from }, parameterName:{ _eq:"${p}" } }, limit:12) { timestamp value unitSymbol } } } }`, { no: st.no, from });
+  return d.water.observations.data_1hour_mean.filter(r => r.value != null).sort((a, b) => a.timestamp.localeCompare(b.timestamp)).at(-1) || null;
+}
+async function quizHydro() {
+  const p = pick(['WT', 'WT', 'Q']), sts = await loadStations(), got = [];
+  for (let round = 0; round < 3 && got.length < 2; round++) {
+    const cand = Array.from({ length: 4 }, () => pick(sts)).filter((s, i, a) => a.indexOf(s) === i && !got.some(g => g.st.no === s.no));
+    (await Promise.all(cand.map(async st => ({ st, r: await hydroLatest(st, p).catch(() => null) })))).forEach(x => { if (x.r && got.length < 2) got.push(x); });
+  }
+  if (got.length < 2 || !farEnough(got[0].r.value, got[1].r.value, p === 'WT' ? 0.05 : 0.15, p === 'WT' ? 0.3 : 0)) throw new Error('hydro-Quiz: kein sinnvolles Paar');
+  return { question: QZX.q[p], unit: got[0].r.unitSymbol, dec: p === 'WT' ? 1 : 1, src: QZX.src.hydro,
+    opts: got.map(g => ({ label: g.st.riverName || g.st.name, sub: g.st.riverName ? g.st.name : '', v: +g.r.value })) };
+}
+async function quizTree() {
+  const rows = await loadTree(), m = Math.random() < 0.6 ? 'canopy' : 'summer', f = r => m === 'canopy' ? r.treeCanopyShareSettlementPct : r.summerDays;
+  const pool = rows.filter(r => f(r) != null);
+  for (let i = 0; i < 80; i++) {
+    const a = pick(pool), b = pick(pool);
+    if (a !== b && farEnough(f(a), f(b), 0.1, m === 'canopy' ? 3 : 4))
+      return { question: QZX.q[m], unit: m === 'canopy' ? '%' : '', dec: m === 'canopy' ? 1 : 0, src: QZX.src.tree,
+        opts: [a, b].map(r => ({ label: r.municipalityName, sub: r.canton, v: +f(r) })) };
+  }
+  throw new Error('tree-Quiz: kein Paar');
+}
+async function quizAgglo() {
+  const rows = await loadAgglo(), kind = Math.random() < 0.7 ? 'road' : 'rail', f = r => r[`residents_above_limit_${kind}`] / r.residents * 100;
+  const nm = r => String(r.agglomeration_name).replace(/\s*\(CH\)\s*$/, '');
+  for (let i = 0; i < 80; i++) {
+    const a = pick(rows), b = pick(rows);
+    if (a !== b && farEnough(f(a), f(b), 0.2, kind === 'road' ? 2 : 0.8))
+      return { question: QZX.q[kind], unit: '%', dec: 1, src: QZX.src.agglo, opts: [a, b].map(r => ({ label: nm(r), sub: QZX.agg, v: f(r) })) };
+  }
+  throw new Error('agglo-Quiz: kein Paar');
+}
+async function quizNawa() {
+  const e = await nawaEntry(), stations = await loadNawaStations(), pid = e.r.measuredParameter, va = parseFloat(e.r.measuredValue);
+  for (let i = 0; i < 8; i++) {
+    const st = pick(stations); if (st.id === e.st.id) continue;
+    const d = await gql(`query($id:String!){ water{ nawa_trend{ data(where:{ stationId:{ _eq:$id } }, limit:400) { measuredParameter measuredValue unit determinationLimit } } } }`, { id: st.id });
+    const rows = d.water.nawa_trend.data.filter(r => r.measuredParameter === pid && r.unit === e.r.unit && isFinite(parseFloat(r.measuredValue)) && parseFloat(r.measuredValue) > 0 &&
+      (!isFinite(parseFloat(r.determinationLimit)) || parseFloat(r.measuredValue) >= parseFloat(r.determinationLimit)));
+    if (!rows.length) continue;
+    const vb = parseFloat(pick(rows).measuredValue);
+    if (!farEnough(va, vb, 0.2)) continue;
+    const L = s => ({ label: s.name, sub: [s.waterBodyName, s.canton].filter(Boolean).join(' · ') });
+    return { question: QZX.q.nawa(e.name), unit: e.r.unit || '', dec: 3, src: QZX.src.nawa, opts: [{ ...L(e.st), v: va }, { ...L(st), v: vb }] };
+  }
+  throw new Error('nawa-Quiz: kein Paar');
+}
+async function quizProfile() {
+  const w = p => p.pts.at(-1).crossDistance - p.pts[0].crossDistance;
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = await Promise.all([profileEntry(), profileEntry()]);
+    if (a.river === b.river && a.section === b.section) continue;
+    if (!(w(a) > 0 && w(b) > 0) || !farEnough(w(a), w(b), 0.2, 5)) continue;
+    return { question: QZX.q.width, unit: 'm', dec: 0, src: QZX.src.profile, opts: [a, b].map(p => ({ label: p.river || '–', sub: p.section || '', v: w(p) })) };
+  }
+  throw new Error('profile-Quiz: kein Paar');
+}
+function buildQuiz(q) {
+  const card = document.createElement('section'); card.className = 'card quiz';
+  card.innerHTML = `<div class="qbox"><span class="theme">${esc(QZX.theme)}</span><h2>${esc(q.question)}</h2>
+    <div class="qopts">${q.opts.map((o, i) => `<button class="qopt" data-i="${i}"><b>${esc(o.label)}</b><small>${esc(o.sub || '')}</small><span class="qval"></span><i class="qbar"></i></button>`).join('')}</div>
+    <div class="qres"></div><div class="meta"><span>${esc(q.src)}</span></div>
+    <div class="actions"><button class="sec" data-next>${t.next}</button></div></div>`;
+  const btns = [...card.querySelectorAll('.qopt')], win = q.opts[0].v > q.opts[1].v ? 0 : 1, mx = Math.max(q.opts[0].v, q.opts[1].v) || 1;
+  btns.forEach(b => b.onclick = () => {
+    if (card._done) return; card._done = true;
+    const pickd = +b.dataset.i, ok = pickd === win; QS.n++; if (ok) QS.ok++;
+    btns.forEach((x, i) => { x.classList.add('shown', i === win ? 'win' : 'x'); if (i === pickd && !ok) x.classList.add('bad');
+      x.querySelector('.qval').textContent = `${fmt(q.opts[i].v, q.dec)}${q.unit ? ' ' + q.unit : ''}`; x.querySelector('.qbar').style.width = (q.opts[i].v / mx * 100).toFixed(1) + '%'; });
+    const r = card.querySelector('.qres'); r.textContent = ok ? QZX.ok : QZX.no; r.style.color = ok ? '#34c759' : '#ff453a';
+    const sc = document.getElementById('score'); sc.textContent = `${QS.ok} / ${QS.n} ${QZX.pts}`;
+  });
+  return card;
+}
+const QUIZ = {
+  hydro:   { w: 30, make: async () => buildQuiz(await quizHydro()) },
+  tree:    { w: 25, make: async () => buildQuiz(await quizTree()) },
+  agglo:   { w: 25, make: async () => buildQuiz(await quizAgglo()) },
+  nawa:    { w: 12, make: async () => buildQuiz(await quizNawa()) },
+  profile: { w: 8,  make: async () => buildQuiz(await quizProfile()) }
+};
+const MODE = params.get('mode');                                           // 'quiz' | 'feed' | null (= Startseite)
+
 /* ================== Endlos-Feed ================== */
 let loading = false;
 const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird für die Sitzung deaktiviert
@@ -1056,6 +1190,7 @@ const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird fü
   nawa:    { w: 20, make: async () => buildNawa(await nawaEntry()) },
   profile: { w: 15, make: async () => buildProfile(await profileEntry()) }
 };
+if (MODE === 'quiz') { for (const k of Object.keys(TYPES)) delete TYPES[k]; Object.assign(TYPES, QUIZ); }
 const ONLY = params.get('only');            // Debug: ?only=profile zeigt nur diesen Kartentyp
 if (ONLY && TYPES[ONLY]) for (const k of Object.keys(TYPES)) if (k !== ONLY) delete TYPES[k];
 async function nextCard() {
@@ -1110,7 +1245,20 @@ const langBox = document.getElementById('lang');
 });
 document.documentElement.lang = lang;
 feed.insertAdjacentHTML('beforeend', '<div class="msg" id="boot"><div><h2>BAFU DataTok</h2><p>Lade Umweltdaten …</p></div></div>');
-addCards(CONFIG.preload + 1);
+document.getElementById('home').onclick = () => { params.delete('mode'); location.search = params.toString(); };
+if (!MODE) {                                                              // Startseite: Quiz oder zufällige Kacheln
+  document.getElementById('boot')?.remove(); document.querySelector('.hint').style.display = 'none';
+  const go = m => { params.set('mode', m); location.search = params.toString(); };
+  const st = document.createElement('div'); st.id = 'start';
+  st.innerHTML = `<h2>BAFU DataTok</h2><p class="sub">${esc(QZX.startSub)}</p>
+    <button class="main" data-m="quiz"><b>🎯 ${esc(QZX.startQuiz)}</b><span>${esc(QZX.startQuizSub)}</span></button>
+    <button data-m="feed"><b>🌿 ${esc(QZX.startFeed)}</b><span>${esc(QZX.startFeedSub)}</span></button>`;
+  st.querySelectorAll('button').forEach(b => b.onclick = () => go(b.dataset.m));
+  document.body.appendChild(st);
+} else {
+  if (MODE === 'quiz') { document.getElementById('score').style.display = 'inline-block'; document.getElementById('score').textContent = `0 / 0 ${QZX.pts}`; document.querySelector('.hint').textContent = '🎯 Quiz'; }
+  addCards(CONFIG.preload + 1);
+}
 if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>
