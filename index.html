@@ -80,6 +80,9 @@
   #start h2 { font-size:30px; margin:0 0 4px; } #start p.sub { color:var(--muted); margin:0 0 14px; max-width:340px; }
   #start button { width:100%; max-width:340px; padding:16px 18px; border-radius:16px; border:2px solid #ffffff26; background:#ffffff12; color:var(--fg); font:inherit; cursor:pointer; text-align:left; }
   #start button b { display:block; font-size:19px; } #start button span { display:block; color:var(--muted); font-size:13px; margin-top:3px; }
+  #start .muni { width:100%; max-width:340px; padding:16px 18px; border-radius:16px; border:2px solid #ffffff26; background:#ffffff12; text-align:left; }
+  #start .muni b { display:block; font-size:19px; } #start .muni span { display:block; color:var(--muted); font-size:13px; margin:3px 0 10px; }
+  #start .muni input { width:100%; background:#0008; color:var(--fg); border:1px solid #fff3; border-radius:10px; padding:10px 12px; font:inherit; font-size:16px; }
   #start button.main { background:var(--accent); border-color:var(--accent); } #start button.main span { color:#ffe3e3; }
   .donut.sm { width:92px; height:92px; } .donut.sm svg { width:100%; height:100%; }
   .donut circle { transition:opacity .15s; }
@@ -235,9 +238,9 @@ const loadStations = () => stationsP ||= cached('stations:v1', () => gql(`{ wate
       no name riverName latitude longitude elevation } } } }`)
   .then(d => d.water.observations.stations.filter(s => s.latitude && s.longitude)));
 
-async function hydroEntry() {
-  for (let i = 0; i < 6; i++) {                       // Stationen ohne aktuelle Daten überspringen
-    const st = pick(await loadStations());
+async function hydroEntry(forced) {
+  for (let i = 0; i < (forced ? 1 : 6); i++) {        // Stationen ohne aktuelle Daten überspringen
+    const st = forced || pick(await loadStations());
     const from = new Date(Date.now() - CONFIG.hydroWindowHours * 3600e3).toISOString().slice(0, 19) + 'Z';
     const d = await gql(`query($no:String!, $from:AWSDateTime!){ water{ observations{
         data_1hour_mean(where:{ station:{ no:{ _eq:$no } }, timestamp:{ _gte:$from },
@@ -286,10 +289,10 @@ const loadNawaStations = () => nawaStationsP ||= cached('nawast:v1', () => gql(`
 const loadNawaParams = () => nawaParamsP ||= cached('nawapar:v1', () => gql(`{ water { nawa_trend {
     parameters(limit:3000) { parameterId germanDesignation frenchDesignation parameterGroup } } } }`)
   .then(d => d.water.nawa_trend.parameters)).then(arr => new Map(arr.map(p => [p.parameterId, p])));
-async function nawaEntry() {
+async function nawaEntry(forced) {
   const [stations, params] = [await loadNawaStations(), await loadNawaParams()];
-  for (let i = 0; i < 8; i++) {
-    const st = pick(stations);
+  for (let i = 0; i < (forced ? 1 : 8); i++) {
+    const st = forced || pick(stations);
     const d = await gql(`query($id:String!){ water{ nawa_trend{
         data(where:{ stationId:{ _eq:$id } }, limit:400) {
           measuredParameter measuredValue unit samplingType nawaSamplingStartTs determinationLimit } } } }`, { id: st.id });
@@ -993,13 +996,13 @@ const rampOrdered = f => { const c = [[156,201,245],[74,163,255],[31,111,194],[1
   return '#' + c[i].map((v, k) => Math.round(v + (c[i + 1][k] - v) * u).toString(16).padStart(2, '0')).join(''); };
 
 /* ================== Lärm in Agglomerationen (Portolan: noise/agglomeration-exposure, 85 Zeilen) ================== */
-const AGGX = { de: { theme: 'Lärm · Agglomeration', kind: { road: 'Strassenlärm', rail: 'Bahnlärm' }, head: (p, n, k, r, m) => `${p} % der Einwohnenden der Agglomeration ${n} sind durch ${k} über dem Immissionsgrenzwert betroffen. Rang ${r} von ${m}.`,
+const AGGX = { de: { startMuni: 'Gemeinde wählen', startMuniSub: 'Alle Karten einer Gemeinde', muniPh: 'Gemeinde suchen …', muniNone: 'Keine Daten für diese Gemeinde', theme: 'Lärm · Agglomeration', kind: { road: 'Strassenlärm', rail: 'Bahnlärm' }, head: (p, n, k, r, m) => `${p} % der Einwohnenden der Agglomeration ${n} sind durch ${k} über dem Immissionsgrenzwert betroffen. Rang ${r} von ${m}.`,
     hit: 'betroffen', rest: 'nicht betroffen', day: 'tags', night: 'nachts', all: 'gesamt', dw: 'Wohnungen', res: 'Einwohnende', note: 'Tag und Nacht nicht addieren: Personen können von beidem betroffen sein.', dwHit: (a, b) => `${a} von ${b} Wohnungen betroffen`, src: 'BAFU, Lärmmodell sonBASE 2021 · Auswertung nach Agglomeration (BFS 2020)' },
-  fr: { theme: 'Bruit · Agglomération', kind: { road: 'le bruit routier', rail: 'le bruit ferroviaire' }, head: (p, n, k, r, m) => `${p} % des habitants de l’agglomération ${n} sont exposés à ${k} au-dessus de la valeur limite d’immission. Rang ${r} sur ${m}.`,
+  fr: { startMuni: 'Choisir une commune', startMuniSub: 'Toutes les cartes d’une commune', muniPh: 'Chercher une commune …', muniNone: 'Aucune donnée pour cette commune', theme: 'Bruit · Agglomération', kind: { road: 'le bruit routier', rail: 'le bruit ferroviaire' }, head: (p, n, k, r, m) => `${p} % des habitants de l’agglomération ${n} sont exposés à ${k} au-dessus de la valeur limite d’immission. Rang ${r} sur ${m}.`,
     hit: 'exposés', rest: 'non exposés', day: 'jour', night: 'nuit', all: 'total', dw: 'logements', res: 'habitants', note: 'Ne pas additionner jour et nuit : une personne peut être touchée par les deux.', dwHit: (a, b) => `${a} logements sur ${b} exposés`, src: 'OFEV, modèle sonBASE 2021 · évaluation par agglomération (OFS 2020)' },
-  it: { theme: 'Rumore · Agglomerato', kind: { road: 'il rumore stradale', rail: 'il rumore ferroviario' }, head: (p, n, k, r, m) => `Il ${p} % degli abitanti dell’agglomerato ${n} è esposto a ${k} sopra il valore limite d’immissione. Posto ${r} su ${m}.`,
+  it: { startMuni: 'Scegli un comune', startMuniSub: 'Tutte le schede di un comune', muniPh: 'Cerca un comune …', muniNone: 'Nessun dato per questo comune', theme: 'Rumore · Agglomerato', kind: { road: 'il rumore stradale', rail: 'il rumore ferroviario' }, head: (p, n, k, r, m) => `Il ${p} % degli abitanti dell’agglomerato ${n} è esposto a ${k} sopra il valore limite d’immissione. Posto ${r} su ${m}.`,
     hit: 'esposti', rest: 'non esposti', day: 'giorno', night: 'notte', all: 'totale', dw: 'abitazioni', res: 'abitanti', note: 'Non sommare giorno e notte: una persona può essere esposta a entrambi.', dwHit: (a, b) => `${a} abitazioni su ${b} esposte`, src: 'UFAM, modello sonBASE 2021 · valutazione per agglomerato (UST 2020)' },
-  en: { theme: 'Noise · Agglomeration', kind: { road: 'road noise', rail: 'rail noise' }, head: (p, n, k, r, m) => `${p} % of residents in the ${n} agglomeration are affected by ${k} above the immission limit value. Rank ${r} of ${m}.`,
+  en: { startMuni: 'Pick a municipality', startMuniSub: 'All cards for one municipality', muniPh: 'Search municipality …', muniNone: 'No data for this municipality', theme: 'Noise · Agglomeration', kind: { road: 'road noise', rail: 'rail noise' }, head: (p, n, k, r, m) => `${p} % of residents in the ${n} agglomeration are affected by ${k} above the immission limit value. Rank ${r} of ${m}.`,
     hit: 'affected', rest: 'not affected', day: 'day', night: 'night', all: 'total', dw: 'dwellings', res: 'residents', note: 'Do not add day and night: a person can be affected by both.', dwHit: (a, b) => `${a} of ${b} dwellings affected`, src: 'FOEN, sonBASE 2021 noise model · by agglomeration (FSO 2020)' } }[lang] || null;
 const AGG_STOPS = [[0, '#ffffb2'], [0.05, '#fed976'], [0.1, '#feb24c'], [0.15, '#fd8d3c'], [0.2, '#f03b20'], [0.3, '#bd0026']];   // Anteil Betroffene (ColorBrewer YlOrRd)
 function aggColor(v) {
@@ -1202,6 +1205,54 @@ const QUIZ = {
 };
 const MODE = params.get('mode');                                           // 'quiz' | 'feed' | null (= Startseite)
 
+/* ================== Gemeinde-Modus: alle Karten einer Gemeinde ================== */
+let tileLibsP = null;
+const tileLibs = () => tileLibsP ||= Promise.all([import('https://esm.sh/@mapbox/vector-tile@2.0.3'), import('https://esm.sh/pbf@4.0.1')])
+  .then(([v, p]) => ({ VectorTile: v.VectorTile, Pbf: p.default || p.Pbf || p }));
+/* Agglomeration einer Koordinate: Kachel des Agglo-PMTiles lesen, Punkt-im-Polygon (gerade/ungerade über alle Ringe) */
+async function aggloOf(lon, lat) {
+  try {
+    const { VectorTile, Pbf } = await tileLibs(), base = await portolanBase();
+    const pm = new pmtiles.PMTiles(`${base}${AGG_PQ}.pmtiles`), z = Math.min((await pm.getHeader()).maxZoom, 9), n = 2 ** z, r = lat * Math.PI / 180;
+    const x = (lon + 180) / 360 * n, y = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+    const res = await pm.getZxy(z, Math.floor(x), Math.floor(y)); if (!res) return null;
+    const layer = Object.values(new VectorTile(new Pbf(new Uint8Array(res.data))).layers)[0]; if (!layer) return null;
+    const px = (x - Math.floor(x)) * layer.extent, py = (y - Math.floor(y)) * layer.extent;
+    for (let i = 0; i < layer.length; i++) {
+      const f = layer.feature(i); let ins = false;
+      for (const ring of f.loadGeometry()) if (inRing(px, py, ring.map(p => [p.x, p.y]))) ins = !ins;
+      if (ins) { const k = Object.keys(f.properties).find(k => /bfs/i.test(k)); return k ? Number(f.properties[k]) : null; }
+    }
+  } catch (e) { console.warn('Agglomeration nicht bestimmbar:', e); }
+  return null;
+}
+const mountCard = card => {
+  card.querySelector('[data-next]').onclick = () => card.nextElementSibling?.scrollIntoView();
+  wireCharts(card); document.getElementById('boot')?.remove();
+  feed.appendChild(card); if (card.querySelector('.map')) mapObserver.observe(card);
+};
+const hav = (lon1, lat1, lon2, lat2) => { const r = Math.PI / 180, a = Math.sin((lat2 - lat1) * r / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(a)); };
+async function runGemeinde(bfs) {
+  const rows = await loadTree(), row = rows.find(r => String(r.municipalityBfsNumber) === String(bfs));
+  if (!row) { document.getElementById('boot')?.remove(); feed.innerHTML = `<div class="msg"><div><h2>${esc(QZX.muniNone)}</h2></div></div>`; return; }
+  document.querySelector('.hint').textContent = `📍 ${row.municipalityName} ${row.canton}`;
+  const add = async make => { try { mountCard(await make()); } catch (e) { console.warn('Gemeinde-Karte:', e); } };
+  const ctr = await geocodeMunicipality(row.municipalityName);
+  await add(async () => buildTree({ type: 'tree', row }));
+  for (const key of ['road-day', 'road-night', 'rail-day', 'rail-night']) await add(async () => buildNoise({ row, key, slug: `${key}-building-rating-points` }));
+  if (ctr) {
+    const ag = await aggloOf(ctr[0], ctr[1]);
+    if (ag != null) { const rows2 = await loadAgglo(), ar = rows2.find(r => Number(r.agglomeration_bfs_number) === ag);
+      if (ar) for (const kind of ['road', 'rail']) await add(async () => {
+        const share = r => r[`residents_above_limit_${kind}`] / r.residents;
+        return buildAgglo({ row: ar, kind, rank: [...rows2].sort((a, b) => share(b) - share(a)).indexOf(ar) + 1, n: rows2.length }); }); }
+    const near = (list, ll) => list.map(x => [hav(ctr[0], ctr[1], ...ll(x)), x]).filter(x => isFinite(x[0]) && x[0] <= 25).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    let n = 0; for (const st of near(await loadStations(), x => [parseFloat(x.longitude), parseFloat(x.latitude)]).slice(0, 5)) { if (n >= 2) break; try { mountCard(buildHydro(await hydroEntry(st))); n++; } catch {} }
+    n = 0; for (const st of near(await loadNawaStations(), x => x.ll).slice(0, 5)) { if (n >= 2) break; try { mountCard(buildNawa(await nawaEntry(st))); n++; } catch {} }
+  }
+  if (!feed.querySelector('.card')) feed.innerHTML = `<div class="msg"><div><h2>${esc(QZX.muniNone)}</h2></div></div>`;
+}
+
 /* ================== Endlos-Feed ================== */
 let loading = false;
 const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird für die Sitzung deaktiviert
@@ -1258,7 +1309,7 @@ feed.addEventListener('scroll', () => {
   requestAnimationFrame(() => {
     ticking = false;
     const idx = Math.round(feed.scrollTop / feed.clientHeight);
-    if (feed.children.length - idx <= CONFIG.preload) addCards(2);
+    if (MODE !== 'gemeinde' && feed.children.length - idx <= CONFIG.preload) addCards(2);
   });
 }, { passive: true });
 
@@ -1277,9 +1328,18 @@ if (!MODE) {                                                              // Sta
   const st = document.createElement('div'); st.id = 'start';
   st.innerHTML = `<h2>BAFU DataTok</h2><p class="sub">${esc(QZX.startSub)}</p>
     <button class="main" data-m="quiz"><b>🎯 ${esc(QZX.startQuiz)}</b><span>${esc(QZX.startQuizSub)}</span></button>
-    <button data-m="feed"><b>🌿 ${esc(QZX.startFeed)}</b><span>${esc(QZX.startFeedSub)}</span></button>`;
+    <button data-m="feed"><b>🌿 ${esc(QZX.startFeed)}</b><span>${esc(QZX.startFeedSub)}</span></button>
+    <div class="muni"><b>📍 ${esc(QZX.startMuni)}</b><span>${esc(QZX.startMuniSub)}</span>
+      <input list="dl-muni" placeholder="${esc(QZX.muniPh)}" autocomplete="off" autocapitalize="off"><datalist id="dl-muni"></datalist></div>`;
   st.querySelectorAll('button').forEach(b => b.onclick = () => go(b.dataset.m));
+  loadTree().then(rows => { const dl = st.querySelector('#dl-muni'), idx = new Map(), sorted = [...rows].sort((a, b) => a.municipalityName.localeCompare(b.municipalityName));
+    sorted.forEach(r => { idx.set(`${r.municipalityName} ${r.canton}`.toLowerCase(), r); if (!idx.has(r.municipalityName.toLowerCase())) idx.set(r.municipalityName.toLowerCase(), r); });
+    dl.innerHTML = sorted.map(r => `<option value="${esc(r.municipalityName)} ${esc(r.canton)}">`).join('');
+    const inp = st.querySelector('.muni input'), pickIt = () => { const r = idx.get(inp.value.trim().toLowerCase()); if (r) { params.set('mode', 'gemeinde'); params.set('bfs', r.municipalityBfsNumber); location.search = params.toString(); } };
+    inp.addEventListener('change', pickIt); inp.addEventListener('keydown', e => e.key === 'Enter' && pickIt()); }).catch(() => {});
   document.body.appendChild(st);
+} else if (MODE === 'gemeinde') {
+  runGemeinde(params.get('bfs'));
 } else {
   if (MODE === 'quiz') { document.getElementById('score').style.display = 'inline-block'; document.getElementById('score').textContent = `0 / 0 ${QZX.pts}`; document.querySelector('.hint').textContent = '🎯 Quiz'; }
   addCards(CONFIG.preload + 1);
