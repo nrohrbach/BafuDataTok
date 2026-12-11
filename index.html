@@ -403,21 +403,27 @@ async function trText(txt) {
 async function nisEntry() {
   const items = await loadNisItems();
   if (!items.length) throw new Error('Keine NIS-Fragen gefunden');
-  const extra = await loadNisFields().catch(() => []);
-  for (let i = 0; i < 8; i++) {
+  const extra = await loadNisFields().catch(e => { console.warn('NIS-Felder:', e); return []; });
+  const diag = [];
+  for (let i = 0; i < 10; i++) {
     const [itemId, itemText] = pick(items);
-    const d = await gql(`query($i:String!){ radiation{ nis_survey{
-        responses(where:{ itemId:{ _eq:$i } }, limit:9999) { interviewId interviewWeight responseText ${extra.join(' ')} } } } }`, { i: itemId });
-    const rows = d.radiation.nis_survey.responses;
-    if (!rows.length || rows.length >= 9999) continue;
+    let rows;
+    try {
+      const d = await gql(`query($i:String!){ radiation{ nis_survey{
+          responses(where:{ itemId:{ _eq:$i } }, limit:9999) { interviewId interviewWeight responseText ${extra.join(' ')} } } } }`, { i: itemId });
+      rows = d.radiation.nis_survey.responses;
+    } catch (e) { diag.push(`${itemId}: ${e.message.slice(0, 120)}`); extra.length = 0; continue; }   // bei Feldfehler ohne Zusatzfelder weiter
+    const info = `${itemId}: ${rows.length} Zeilen, Felder [${extra.join(',')}], Bsp ${JSON.stringify(rows[0] || {}).slice(0, 160)}`;
+    if (!rows.length || rows.length >= 9999) { diag.push(info + ' → leer/zu gross'); continue; }
     const a = nisAggregate(rows, extra);
-    if (a.bars.length < 2 || a.bars.length > 9) continue;
-    if (a.bars.every(b => b.pct > 99.5)) continue;               // keine aussagekräftige Verteilung
+    if (a.bars.length < 2 || a.bars.length > 9) { diag.push(info + ` → ${a.bars.length} Antworten`); continue; }
+    if (a.bars.every(b => b.pct > 99.5)) { diag.push(info + ' → überall 100 %'); continue; }
     const [q, ...txts] = await Promise.all([trText(itemText), ...a.bars.map(b => b.other ? b.text : trText(b.text))]);
     a.bars.forEach((b, k) => { b.orig = b.text; b.text = txts[k]; });
     return { itemText: q, ...a };
   }
-  throw new Error('Keine NIS-Auswertung möglich');
+  console.warn('NIS-Diagnose', diag);
+  throw new Error('Keine NIS-Auswertung möglich · ' + diag.slice(-2).join(' | '));
 }
 
 /* ================== Karten (lazy, mit Aufräumen) ================== */
