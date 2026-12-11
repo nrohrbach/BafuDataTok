@@ -605,6 +605,14 @@ function buildNoise({ row, key, slug }) {
 }
 /* Gebäude je Gemeinde zählen: GeoParquet aus dem Portolan-Katalog per Range-Requests lesen (hyparquet, nur 3 Spalten,
    Rowgroups über bbox-Statistik vorfiltern), Punkte im Gemeindepolygon nach Pegelklasse und Grenzwert zählen. */
+function inRing(x, y, ring) {
+  let ins = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
 let pqLibsP = null;
 const pqLibs = () => pqLibsP ||= Promise.all([import('https://esm.sh/hyparquet@1.9.0'), import('https://esm.sh/hyparquet-compressors@1.1.1')])
   .then(([h, c]) => ({ h, compressors: c.compressors || c.default }));
