@@ -62,3 +62,7 @@ Nicht per `file://` und nicht in der Claude-Vorschau öffnen: Dessen Content Sec
 ## Als App installieren (PWA)
 
 DataTok ist eine Progressive Web App: Auf dem Handy im Browser öffnen und «Zum Home-Bildschirm hinzufügen» (iOS: Teilen-Menü; Android/Chrome: Installieren). Das Icon zeigt ein Blatt mit Note (Umwelt + Feed) im Stil der Bundes-Apps (Wappen oben links, Symbol auf grüner Fläche) (`icons/icon.svg`). Der Service Worker (`sw.js`) hält nur die App-Hülle offline bereit; Daten und Kartenkacheln kommen immer live.
+
+## NIS-Umfrage-Karte
+
+Zeigt eine zufällige kategoriale Frage der NIS-Umfrage (`radiation.nis_survey.responses`, Long-Format). Alle Antwortzeilen der Frage werden pro Befragten dedupliziert, mit `interviewWeight` gewichtet und zu Anteilen aggregiert (Basis: Befragte mit gültiger Antwort, «weiss nicht» ausgeschlossen). Geordnete Skalen (z. B. not at all … very) behalten ihre Reihenfolge und erhalten einen blauen Verlauf; sonst sortiert nach Anteil, ab der 5. Antwort als «Übrige». Dazu ein Ergebnissatz. Die Karte hat bewusst keine Basemap. Nicht gegen die Live-API getestet, Feldnamen aus der Introspektion.
