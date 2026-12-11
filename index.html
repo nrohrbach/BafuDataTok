@@ -102,6 +102,10 @@
   #start .muni input { width:100%; background:#0b1210cc; color:var(--fg); border:1px solid #ffffff33; border-radius:12px; padding:12px 12px 12px 38px; font:inherit; font-size:16px; outline:none; }
   #start .muni input:focus { border-color:#4aa3ff; box-shadow:0 0 0 3px #4aa3ff44; }
   #start .foot { text-align:center; color:#8fa89b; font-size:11px; margin-top:6px; }
+  .estval { text-align:center; margin:4px 0 0; } .estval b { font-size:38px; font-variant-numeric:tabular-nums; }
+  input.est { width:100%; height:38px; accent-color:var(--blue); margin:4px 0 0; }
+  .estscale { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-bottom:6px; }
+  .actions button.go { background:var(--accent); color:#fff; }
   #score { font-size:12px; margin-right:8px; padding:3px 8px; border-radius:10px; background:#0008; border:1px solid #fff3; display:none; }
     background:radial-gradient(120% 90% at 50% 0%, #1b4d3a 0%, var(--bg) 70%); }
   .donut.sm { width:92px; height:92px; } .donut.sm svg { width:100%; height:100%; }
@@ -597,7 +601,7 @@ async function initMap(card) {
   if (card._qpts) {                                    // Quiz: beide Orte markieren (A/B)
     const pts = await Promise.all(card._qpts); if (!mapOf.has(card)) return;
     const ok = pts.map((p, i) => ({ p, i })).filter(x => x.p && isFinite(x.p[0]));
-    ok.forEach(({ p, i }) => { const el = document.createElement('div'); el.className = 'qpin'; el.style.background = QCOL[i]; el.textContent = 'AB'[i];
+    ok.forEach(({ p, i }) => { const el = document.createElement('div'); el.className = 'qpin'; el.style.background = QCOL[i]; el.textContent = ok.length === 1 && pts.length === 1 ? '?' : 'AB'[i];
       new maplibregl.Marker({ element: el }).setLngLat(p).addTo(map); });
     const go = () => {
       if (!ok.length) return;
@@ -1104,25 +1108,25 @@ async function addAggloLayer(map, card) {
 }
 
 /* ================== Quiz-Modus: immer zwei Werte vergleichen ================== */
-const QZX = { de: { chips: ['Gewässer','Bäume','Lärm','Wasserqualität'], foot: 'Daten: BAFU Datenplattform · Portolan · swisstopo', startMuni: 'Gemeinde wählen', startMuniSub: 'Alle Karten einer Gemeinde', muniPh: 'Gemeinde suchen …', muniNone: 'Keine Daten für diese Gemeinde', theme: 'Quiz · Vergleich', ok: 'Richtig!', no: 'Leider falsch.', pts: 'Punkte',
+const QZX = { de: { est: { road: n => `Wie viel Prozent der Einwohnenden der Agglomeration ${n} sind durch Strassenlärm über dem Grenzwert betroffen?`, rail: n => `Wie viel Prozent der Einwohnenden der Agglomeration ${n} sind durch Bahnlärm über dem Grenzwert betroffen?`, canopy: n => `Wie viel Prozent des Siedlungsgebiets von ${n} sind von Baumkronen bedeckt?`, wt: n => `Welche Wassertemperatur hat ${n} gerade?`, guess: 'Dein Tipp', actual: 'Tatsächlich', off: 'Abweichung', hit: 'Treffer!', close: 'Knapp daneben.', far: 'Weit daneben.', go: 'Schätzen' }, chips: ['Gewässer','Bäume','Lärm','Wasserqualität'], foot: 'Daten: BAFU Datenplattform · Portolan · swisstopo', startMuni: 'Gemeinde wählen', startMuniSub: 'Alle Karten einer Gemeinde', muniPh: 'Gemeinde suchen …', muniNone: 'Keine Daten für diese Gemeinde', theme: 'Quiz · Vergleich', ok: 'Richtig!', no: 'Leider falsch.', pts: 'Punkte',
     q: { WT: 'Welches Gewässer ist gerade wärmer?', Q: 'Wo fliesst gerade mehr Wasser?', canopy: 'Welche Gemeinde hat mehr Baumkronen im Siedlungsgebiet?', summer: 'Welche Gemeinde hat mehr Sommertage?',
          road: 'Wo ist ein grösserer Anteil der Einwohnenden von Strassenlärm über dem Grenzwert betroffen?', rail: 'Wo ist ein grösserer Anteil der Einwohnenden von Bahnlärm über dem Grenzwert betroffen?',
          nawa: n => `Wo ist der Wert für «${n}» höher?`, width: 'Welches Flussprofil ist breiter?' },
     src: { hydro: 'BAFU Hydrologie, Stundenmittel', tree: 'BAFU Klima, Baumkronenbedeckung', agglo: 'BAFU, Lärmmodell sonBASE 2021 · nach Agglomeration', nawa: 'BAFU NAWA Trend', profile: 'BAFU Flussvermessung' },
     startQuiz: 'Quiz', startQuizSub: 'Zwei Werte vergleichen – wer liegt höher?', startFeed: 'Zufällige Kacheln', startFeedSub: 'Endlos scrollen durch Umweltdaten', startSub: 'Umweltdaten der Schweiz entdecken', agg: 'Agglomeration', home: 'Startseite' },
-  fr: { chips: ['Cours d’eau','Arbres','Bruit','Qualité de l’eau'], foot: 'Données : plateforme de données OFEV · Portolan · swisstopo', startMuni: 'Choisir une commune', startMuniSub: 'Toutes les cartes d’une commune', muniPh: 'Chercher une commune …', muniNone: 'Aucune donnée pour cette commune', theme: 'Quiz · Comparaison', ok: 'Correct !', no: 'Raté.', pts: 'points',
+  fr: { est: { road: n => `Quel pourcentage des habitants de l’agglomération ${n} est exposé au bruit routier au-dessus de la valeur limite ?`, rail: n => `Quel pourcentage des habitants de l’agglomération ${n} est exposé au bruit ferroviaire au-dessus de la valeur limite ?`, canopy: n => `Quel pourcentage de la zone bâtie de ${n} est couvert par des couronnes d’arbres ?`, wt: n => `Quelle est la température de l’eau à ${n} en ce moment ?`, guess: 'Votre estimation', actual: 'Réel', off: 'Écart', hit: 'Dans le mille !', close: 'Presque.', far: 'Loin du compte.', go: 'Estimer' }, chips: ['Cours d’eau','Arbres','Bruit','Qualité de l’eau'], foot: 'Données : plateforme de données OFEV · Portolan · swisstopo', startMuni: 'Choisir une commune', startMuniSub: 'Toutes les cartes d’une commune', muniPh: 'Chercher une commune …', muniNone: 'Aucune donnée pour cette commune', theme: 'Quiz · Comparaison', ok: 'Correct !', no: 'Raté.', pts: 'points',
     q: { WT: 'Quel cours d’eau est le plus chaud en ce moment ?', Q: 'Où coule le plus d’eau en ce moment ?', canopy: 'Quelle commune a le plus de couronnes d’arbres en zone bâtie ?', summer: 'Quelle commune a le plus de jours d’été ?',
          road: 'Où une plus grande part des habitants est-elle exposée au bruit routier au-dessus de la valeur limite ?', rail: 'Où une plus grande part des habitants est-elle exposée au bruit ferroviaire au-dessus de la valeur limite ?',
          nawa: n => `Où la valeur de « ${n} » est-elle plus élevée ?`, width: 'Quel profil de rivière est le plus large ?' },
     src: { hydro: 'OFEV Hydrologie, moyennes horaires', tree: 'OFEV Climat, couverture arborée', agglo: 'OFEV, modèle sonBASE 2021 · par agglomération', nawa: 'OFEV NAWA Trend', profile: 'OFEV levés de cours d’eau' },
     startQuiz: 'Quiz', startQuizSub: 'Comparer deux valeurs – laquelle est la plus haute ?', startFeed: 'Cartes aléatoires', startFeedSub: 'Faire défiler les données environnementales', startSub: 'Découvrir les données environnementales suisses', agg: 'Agglomération', home: 'Accueil' },
-  it: { chips: ['Corsi d’acqua','Alberi','Rumore','Qualità dell’acqua'], foot: 'Dati: piattaforma dati UFAM · Portolan · swisstopo', startMuni: 'Scegli un comune', startMuniSub: 'Tutte le schede di un comune', muniPh: 'Cerca un comune …', muniNone: 'Nessun dato per questo comune', theme: 'Quiz · Confronto', ok: 'Giusto!', no: 'Sbagliato.', pts: 'punti',
+  it: { est: { road: n => `Quale percentuale degli abitanti dell’agglomerato ${n} è esposta al rumore stradale sopra il valore limite?`, rail: n => `Quale percentuale degli abitanti dell’agglomerato ${n} è esposta al rumore ferroviario sopra il valore limite?`, canopy: n => `Quale percentuale dell’area edificata di ${n} è coperta da chiome d’albero?`, wt: n => `Che temperatura ha l’acqua a ${n} in questo momento?`, guess: 'La tua stima', actual: 'Reale', off: 'Scarto', hit: 'Centrato!', close: 'Quasi.', far: 'Lontano.', go: 'Stima' }, chips: ['Corsi d’acqua','Alberi','Rumore','Qualità dell’acqua'], foot: 'Dati: piattaforma dati UFAM · Portolan · swisstopo', startMuni: 'Scegli un comune', startMuniSub: 'Tutte le schede di un comune', muniPh: 'Cerca un comune …', muniNone: 'Nessun dato per questo comune', theme: 'Quiz · Confronto', ok: 'Giusto!', no: 'Sbagliato.', pts: 'punti',
     q: { WT: 'Quale corso d’acqua è più caldo ora?', Q: 'Dove scorre più acqua ora?', canopy: 'Quale comune ha più chiome d’albero nell’area edificata?', summer: 'Quale comune ha più giorni estivi?',
          road: 'Dove una quota maggiore di abitanti è esposta al rumore stradale sopra il valore limite?', rail: 'Dove una quota maggiore di abitanti è esposta al rumore ferroviario sopra il valore limite?',
          nawa: n => `Dove il valore di «${n}» è più alto?`, width: 'Quale profilo fluviale è più largo?' },
     src: { hydro: 'UFAM Idrologia, medie orarie', tree: 'UFAM Clima, copertura arborea', agglo: 'UFAM, modello sonBASE 2021 · per agglomerato', nawa: 'UFAM NAWA Trend', profile: 'UFAM rilievi fluviali' },
     startQuiz: 'Quiz', startQuizSub: 'Confronta due valori – quale è più alto?', startFeed: 'Schede casuali', startFeedSub: 'Scorri all’infinito tra i dati ambientali', startSub: 'Scopri i dati ambientali svizzeri', agg: 'Agglomerato', home: 'Home' },
-  en: { chips: ['Waters','Trees','Noise','Water quality'], foot: 'Data: FOEN data platform · Portolan · swisstopo', startMuni: 'Pick a municipality', startMuniSub: 'All cards for one municipality', muniPh: 'Search municipality …', muniNone: 'No data for this municipality', theme: 'Quiz · Compare', ok: 'Correct!', no: 'Wrong.', pts: 'points',
+  en: { est: { road: n => `What percentage of residents in the ${n} agglomeration are affected by road noise above the limit?`, rail: n => `What percentage of residents in the ${n} agglomeration are affected by rail noise above the limit?`, canopy: n => `What percentage of the built-up area of ${n} is covered by tree canopy?`, wt: n => `What is the water temperature at ${n} right now?`, guess: 'Your guess', actual: 'Actual', off: 'Off by', hit: 'Spot on!', close: 'Close.', far: 'Far off.', go: 'Guess' }, chips: ['Waters','Trees','Noise','Water quality'], foot: 'Data: FOEN data platform · Portolan · swisstopo', startMuni: 'Pick a municipality', startMuniSub: 'All cards for one municipality', muniPh: 'Search municipality …', muniNone: 'No data for this municipality', theme: 'Quiz · Compare', ok: 'Correct!', no: 'Wrong.', pts: 'points',
     q: { WT: 'Which water body is warmer right now?', Q: 'Where is more water flowing right now?', canopy: 'Which municipality has more tree canopy in its built-up area?', summer: 'Which municipality has more summer days?',
          road: 'Where is a larger share of residents affected by road noise above the limit?', rail: 'Where is a larger share of residents affected by rail noise above the limit?',
          nawa: n => `Where is the value for “${n}” higher?`, width: 'Which river cross-section is wider?' },
@@ -1216,12 +1220,61 @@ function buildQuiz(q) {
   });
   return card;
 }
+/* Schätzfragen: Schieberegler statt A/B; Treffer, wenn die Abweichung höchstens ein Zehntel der Skala beträgt */
+const niceCeil = v => { const st = v > 40 ? 10 : v > 15 ? 5 : v > 6 ? 2 : 1; return Math.ceil(v / st) * st; };
+async function estAgglo() {
+  const rows = await loadAgglo(), kind = Math.random() < 0.7 ? 'road' : 'rail', f = r => r[`residents_above_limit_${kind}`] / r.residents * 100;
+  const max = niceCeil(Math.max(...rows.map(f)) * 1.1), r = pick(rows), nm = String(r.agglomeration_name).replace(/\s*\(CH\)\s*$/, '');
+  return { question: QZX.est[kind](nm), unit: '%', dec: 1, max, step: max > 20 ? 1 : 0.5, v: f(r), tol: max / 10, src: QZX.src.agglo,
+    pts: [lv95ToWgs((r.bbox.xmin + r.bbox.xmax) / 2, (r.bbox.ymin + r.bbox.ymax) / 2)] };
+}
+async function estTree() {
+  const rows = (await loadTree()).filter(r => r.treeCanopyShareSettlementPct != null), f = r => +r.treeCanopyShareSettlementPct;
+  const max = niceCeil(Math.max(...rows.map(f)) * 1.05), r = pick(rows);
+  return { question: QZX.est.canopy(`${r.municipalityName} ${r.canton}`), unit: '%', dec: 1, max, step: max > 20 ? 1 : 0.5, v: f(r), tol: max / 10, src: QZX.src.tree,
+    pts: [geocodeMunicipality(r.municipalityName)] };
+}
+async function estHydro() {
+  const sts = await loadStations();
+  for (let i = 0; i < 3; i++) {
+    const cand = Array.from({ length: 4 }, () => pick(sts));
+    for (const x of await Promise.all(cand.map(async st => ({ st, r: await hydroLatest(st, 'WT').catch(() => null) }))))
+      if (x.r) return { question: QZX.est.wt(x.st.riverName ? `${x.st.riverName} – ${x.st.name}` : x.st.name), unit: '°C', dec: 1, max: 30, step: 0.5, v: +x.r.value, tol: 2, src: QZX.src.hydro,
+        pts: [[+x.st.longitude, +x.st.latitude]] };
+  }
+  throw new Error('Schätz-Quiz: kein Wert');
+}
+function buildEstimate(q) {
+  const E = QZX.est, card = document.createElement('section'); card.className = 'card quiz'; card._qpts = q.pts;
+  const val = x => `${fmt(x, q.dec)}${q.unit ? ' ' + q.unit : ''}`;
+  card.innerHTML = `<div class="map"></div><div class="qbox"><span class="theme">${esc(QZX.theme)}</span><h2>${esc(q.question)}</h2>
+    <div class="estval"><b>${esc(val(q.max / 2))}</b></div>
+    <input class="est" type="range" min="0" max="${q.max}" step="${q.step}" value="${q.max / 2}">
+    <div class="estscale"><span>0</span><span>${esc(val(q.max))}</span></div>
+    <div class="qres"></div><div class="estbars"></div>
+    <div class="meta"><span>${esc(q.src)}</span></div>
+    <div class="actions"><button class="go">${esc(E.go)}</button> <button class="sec" data-next>${t.next}</button></div></div>`;
+  const sl = card.querySelector('.est'), vb = card.querySelector('.estval b'), go = card.querySelector('.go');
+  sl.addEventListener('input', () => { vb.textContent = val(+sl.value); });
+  go.onclick = () => {
+    if (card._done) return; card._done = true; sl.disabled = true; go.style.display = 'none';
+    const g = +sl.value, d = Math.abs(g - q.v), hit = d <= q.tol, close = d <= q.tol * 2;
+    QS.n++; if (hit) QS.ok++; document.getElementById('score').textContent = `${QS.ok} / ${QS.n} ${QZX.pts}`;
+    const r = card.querySelector('.qres'); r.textContent = `${hit ? E.hit : close ? E.close : E.far} ${E.off} ${val(d)}`; r.style.color = hit ? '#34c759' : close ? '#ffd60a' : '#ff453a';
+    const bar = (lab, v, col) => `<div style="display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13px"><span style="width:78px;flex:none">${esc(lab)}</span>
+      <span style="flex:1;height:10px;background:#ffffff14;border-radius:4px;overflow:hidden"><i style="display:block;height:100%;width:${Math.min(v / q.max * 100, 100).toFixed(1)}%;background:${col}"></i></span>
+      <b style="width:74px;flex:none;text-align:right;font-variant-numeric:tabular-nums">${esc(val(v))}</b></div>`;
+    card.querySelector('.estbars').innerHTML = bar(E.guess, g, QCOL[0]) + bar(E.actual, q.v, '#34c759');
+  };
+  return card;
+}
 const QUIZ = {
   hydro:   { w: 30, make: async () => buildQuiz(await quizHydro()) },
   tree:    { w: 25, make: async () => buildQuiz(await quizTree()) },
   agglo:   { w: 25, make: async () => buildQuiz(await quizAgglo()) },
   nawa:    { w: 12, make: async () => buildQuiz(await quizNawa()) },
-  profile: { w: 8,  make: async () => buildQuiz(await quizProfile()) }
+  profile: { w: 8,  make: async () => buildQuiz(await quizProfile()) },
+  estimate: { w: 35, make: async () => buildEstimate(await pick([estAgglo, estTree, estHydro])()) }
 };
 const MODE = params.get('mode');                                           // 'quiz' | 'feed' | null (= Startseite)
 
