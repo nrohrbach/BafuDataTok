@@ -214,7 +214,7 @@ const loadStations = () => stationsP ||= cached('stations:v1', () => gql(`{ wate
 
 async function hydroEntry() {
   for (let i = 0; i < 6; i++) {                       // Stationen ohne aktuelle Daten überspringen
-    const st = pick(await loadStations());
+    const st = pick(nearList(await loadStations(), x => [parseFloat(x.longitude), parseFloat(x.latitude)]));
     const from = new Date(Date.now() - CONFIG.hydroWindowHours * 3600e3).toISOString().slice(0, 19) + 'Z';
     const d = await gql(`query($no:String!, $from:AWSDateTime!){ water{ observations{
         data_1hour_mean(where:{ station:{ no:{ _eq:$no } }, timestamp:{ _gte:$from },
@@ -238,7 +238,7 @@ const loadTree = () => treeP ||= cached('tree:' + lang, () => gql(`{ climate { c
       municipalityBfsNumber municipalityName canton municipalityType treeCanopyShareSettlementPct treeShadeShareSettlementPct summerDays } } } }`)
   .then(d => d.climate.climate.urban_tree_canopy_cover.filter(r => r.treeCanopyShareSettlementPct != null)));
 async function treeEntry() {
-  const rows = await loadTree();
+  const rows = await nearRows(await loadTree());
   return { type: 'tree', row: pick(rows) };
 }
 
@@ -266,7 +266,7 @@ const loadNawaParams = () => nawaParamsP ||= cached('nawapar:v1', () => gql(`{ w
 async function nawaEntry() {
   const [stations, params] = [await loadNawaStations(), await loadNawaParams()];
   for (let i = 0; i < 8; i++) {
-    const st = pick(stations);
+    const st = pick(nearList(stations, x => x.ll));
     const d = await gql(`query($id:String!){ water{ nawa_trend{
         data(where:{ stationId:{ _eq:$id } }, limit:400) {
           measuredParameter measuredValue unit samplingType nawaSamplingStartTs determinationLimit } } } }`, { id: st.id });
@@ -591,7 +591,7 @@ const portolanBase = () => portolanBaseP ||= (async () => {                // er
 })();
 const NOISE_SLUGS = ['road-day', 'road-night', 'rail-day', 'rail-night'];
 async function noiseEntry() {
-  const rows = await loadTree();                                           // Gemeindeliste wiederverwenden
+  const rows = await nearRows(await loadTree());                           // Gemeindeliste wiederverwenden
   const key = pick(NOISE_SLUGS), slug = `${key}-building-rating-points`;
   return { row: pick(rows), key, slug };
 }
@@ -951,6 +951,42 @@ function buildNis({ itemText, bars, n, multi, ordered }) {
 const rampOrdered = f => { const c = [[156,201,245],[74,163,255],[31,111,194],[16,64,122]], p = f * (c.length - 1), i = Math.min(Math.floor(p), c.length - 2), u = p - i;
   return '#' + c[i].map((v, k) => Math.round(v + (c[i + 1][k] - v) * u).toString(16).padStart(2, '0')).join(''); };
 
+/* ================== Standort: nur Daten aus der Umgebung ================== */
+let NEAR = null;                                                           // {lon, lat, km} oder null (= ganze Schweiz)
+const NEAR_KM = 20;
+const hav = (lon1, lat1, lon2, lat2) => { const r = Math.PI / 180, a = Math.sin((lat2 - lat1) * r / 2) ** 2 + Math.cos(lat1 * r) * Math.cos(lat2 * r) * Math.sin((lon2 - lon1) * r / 2) ** 2; return 12742 * Math.asin(Math.sqrt(a)); };
+/* Liste auf Einträge im Radius einschränken; liegen weniger als 3 im Radius, die 12 nächsten */
+function nearList(list, ll) {
+  if (!NEAR) return list;
+  const d = list.map(s => { const c = ll(s); return [c ? hav(NEAR.lon, NEAR.lat, c[0], c[1]) : NaN, s]; }).filter(x => isFinite(x[0])).sort((a, b) => a[0] - b[0]);
+  const inR = d.filter(x => x[0] <= NEAR.km);
+  return (inR.length >= 3 ? inR : d.slice(0, 12)).map(x => x[1]);
+}
+/* Gemeinden im Umkreis: swisstopo-Identify mit Umgebungsrechteck auf dem Gemeindelayer (nur BFS-Nummern, ohne Geometrie) */
+let nearBfsP = null;
+function nearBfs() {
+  return nearBfsP ||= (async () => {
+    const dLat = NEAR.km / 111, dLon = NEAR.km / (111 * Math.cos(NEAR.lat * Math.PI / 180));
+    const ext = [NEAR.lon - dLon, NEAR.lat - dLat, NEAR.lon + dLon, NEAR.lat + dLat].join(',');
+    try {
+      const j = await (await fetch(`${API3}/identify?geometry=${ext}&geometryType=esriGeometryEnvelope&layers=all:${BOUNDARY_LAYER}&mapExtent=${ext}&imageDisplay=600,600,96&tolerance=0&sr=4326&returnGeometry=false&limit=200`)).json();
+      const cur = (j.results || []).filter(r => r.attributes && (r.attributes.is_current_jahr === true || r.attributes.is_current_jahr === 'true'));
+      const set = new Set((cur.length ? cur : j.results || []).map(r => Number(r.attributes?.gde_nr)).filter(Boolean));
+      return set.size ? set : null;
+    } catch (e) { console.warn('Gemeinden im Umkreis:', e); return null; }
+  })();
+}
+async function nearRows(rows) {
+  if (!NEAR) return rows;
+  const set = await nearBfs(), f = set && rows.filter(r => set.has(Number(r.municipalityBfsNumber)));
+  return f && f.length ? f : rows;
+}
+const getPos = () => new Promise((res, rej) => navigator.geolocation
+  ? navigator.geolocation.getCurrentPosition(p => res({ lon: p.coords.longitude, lat: p.coords.latitude }), rej, { timeout: 10000, maximumAge: 600000 })
+  : rej(new Error('Geolocation nicht verfügbar')));
+const nearPref = v => { try { if (v === undefined) return localStorage.getItem('dt:near') === '1'; localStorage.setItem('dt:near', v ? '1' : '0'); } catch { return false; } };
+const NEARX = { de: ['Nur Umgebung (Standort)', 'Standort nicht verfügbar'], fr: ['Uniquement les environs (position)', 'Position indisponible'], it: ['Solo dintorni (posizione)', 'Posizione non disponibile'], en: ['Nearby only (location)', 'Location unavailable'] }[lang] || ['Nearby only', 'Location unavailable'];
+
 /* ================== Endlos-Feed ================== */
 let loading = false;
 const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird für die Sitzung deaktiviert
@@ -1008,6 +1044,13 @@ feed.addEventListener('scroll', () => {
 }, { passive: true });
 
 const langBox = document.getElementById('lang');
+{ const b = document.createElement('button'); b.textContent = '📍'; b.title = NEARX[0]; b.className = NEAR ? 'on' : '';
+  b.onclick = async () => {
+    if (nearPref()) { nearPref(false); location.reload(); return; }
+    try { await getPos(); nearPref(true); location.reload(); }
+    catch (e) { const tb = document.getElementById('toast'); tb.style.display = 'block'; tb.textContent = NEARX[1] + ': ' + (e.message || e); setTimeout(() => tb.style.display = 'none', 5000); }
+  };
+  langBox.appendChild(b); }
 ['de','fr','it','en'].forEach(l => {
   const b = document.createElement('button'); b.textContent = l.toUpperCase(); b.className = l === lang ? 'on' : '';
   b.onclick = () => { params.set('lang', l); location.search = params.toString(); };
@@ -1015,7 +1058,14 @@ const langBox = document.getElementById('lang');
 });
 document.documentElement.lang = lang;
 feed.insertAdjacentHTML('beforeend', '<div class="msg" id="boot"><div><h2>BAFU DataTok</h2><p>Lade Umweltdaten …</p></div></div>');
-addCards(CONFIG.preload + 1);
+(async () => {
+  if (nearPref()) {
+    try { const p = await getPos(); NEAR = { ...p, km: NEAR_KM }; delete TYPES.profile; langBox.querySelector('button').className = 'on';
+      document.querySelector('.hint').textContent = '📍 ' + NEARX[0]; }
+    catch (e) { console.warn('Standort:', e); nearPref(false); }
+  }
+  addCards(CONFIG.preload + 1);
+})();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 </script>
