@@ -718,7 +718,7 @@ let loading = false;
 const TYPES = {                       // Gewichtung; ein Typ mit Fehler wird für die Sitzung deaktiviert
   hydro:   { w: 40, make: async () => buildHydro(await hydroEntry()) },
   tree:    { w: 22, make: async () => buildTree(await treeEntry()) },
-  nis:     { w: 13, make: async () => buildNis(await nisEntry()) },
+  // nis: { w: 13, make: async () => buildNis(await nisEntry()) },   // deaktiviert: Kodierung von «gewählt» in den Antworten unklar (siehe README)
   nawa:    { w: 20, make: async () => buildNawa(await nawaEntry()) },
   profile: { w: 15, make: async () => buildProfile(await profileEntry()) }
 };
