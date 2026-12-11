@@ -167,13 +167,13 @@ const NISX = {
 };
 Object.assign(t, NISX[lang]);
 const NOISEX = {
-  de:{ classes:{ '<PW':'unter Planungswert', '>PW':'über Planungswert', '>IGW':'über Immissionsgrenzwert', '>AW':'über Alarmwert' }, igw:(p) => `Immissionsgrenzwert ${p === 'day' ? 'tags' : 'nachts'} (LSV, Wohnräume)`, overN:n => `${n} über IGW`, noiseHead:(o, n) => `${o} von ${n} Gebäuden liegen über dem Immissionsgrenzwert.`, noiseCount:'Zähle Gebäude …', noiseNone:'Keine Gebäudezählung möglich', noiseTheme:'Lärm · Portolan-Katalog', noiseIn:'in', noiseText:'Gebäude nach Beurteilungspegel Lr, Stand 2021. Tippe auf einen Punkt für den Wert.', noiseSrc:'BAFU, Lärmmodell sonBASE 2021 · statistisch, nicht rechtsverbindlich',
+  de:{ noisePick:'Gemeinde wählen …', classes:{ '<PW':'unter Planungswert', '>PW':'über Planungswert', '>IGW':'über Immissionsgrenzwert', '>AW':'über Alarmwert' }, igw:(p) => `Immissionsgrenzwert ${p === 'day' ? 'tags' : 'nachts'} (LSV, Wohnräume)`, overN:n => `${n} über IGW`, noiseHead:(o, n) => `${o} von ${n} Gebäuden liegen über dem Immissionsgrenzwert.`, noiseCount:'Zähle Gebäude …', noiseNone:'Keine Gebäudezählung möglich', noiseTheme:'Lärm · Portolan-Katalog', noiseIn:'in', noiseText:'Gebäude nach Beurteilungspegel Lr, Stand 2021. Tippe auf einen Punkt für den Wert.', noiseSrc:'BAFU, Lärmmodell sonBASE 2021 · statistisch, nicht rechtsverbindlich',
        noiseTitles:{ 'road-day':'Strassenlärm tagsüber', 'road-night':'Strassenlärm nachts', 'rail-day':'Bahnlärm tagsüber', 'rail-night':'Bahnlärm nachts' }, openCat:'Im Portolan-Katalog', limit:'Grenzwert', use:'Nutzung' },
-  fr:{ classes:{ '<PW':'sous la valeur de planification', '>PW':'au-dessus de la valeur de planification', '>IGW':'au-dessus de la valeur limite d’immission', '>AW':'au-dessus de la valeur d’alarme' }, igw:(p) => `Valeur limite d’immission ${p === 'day' ? 'de jour' : 'de nuit'} (OPB, locaux d’habitation)`, overN:n => `${n} au-dessus de la VLI`, noiseHead:(o, n) => `${o} bâtiments sur ${n} dépassent la valeur limite d’immission.`, noiseCount:'Comptage des bâtiments …', noiseNone:'Comptage impossible', noiseTheme:'Bruit · Catalogue Portolan', noiseIn:'à', noiseText:'Niveau d’évaluation Lr aux bâtiments, état 2021. Touchez un point pour la valeur.', noiseSrc:'OFEV, modèle sonBASE 2021 · statistique, non contraignant',
+  fr:{ noisePick:'Choisir une commune …', classes:{ '<PW':'sous la valeur de planification', '>PW':'au-dessus de la valeur de planification', '>IGW':'au-dessus de la valeur limite d’immission', '>AW':'au-dessus de la valeur d’alarme' }, igw:(p) => `Valeur limite d’immission ${p === 'day' ? 'de jour' : 'de nuit'} (OPB, locaux d’habitation)`, overN:n => `${n} au-dessus de la VLI`, noiseHead:(o, n) => `${o} bâtiments sur ${n} dépassent la valeur limite d’immission.`, noiseCount:'Comptage des bâtiments …', noiseNone:'Comptage impossible', noiseTheme:'Bruit · Catalogue Portolan', noiseIn:'à', noiseText:'Niveau d’évaluation Lr aux bâtiments, état 2021. Touchez un point pour la valeur.', noiseSrc:'OFEV, modèle sonBASE 2021 · statistique, non contraignant',
        noiseTitles:{ 'road-day':'Bruit routier de jour', 'road-night':'Bruit routier de nuit', 'rail-day':'Bruit ferroviaire de jour', 'rail-night':'Bruit ferroviaire de nuit' }, openCat:'Dans le catalogue Portolan', limit:'Valeur limite', use:'Utilisation' },
-  it:{ classes:{ '<PW':'sotto il valore di pianificazione', '>PW':'sopra il valore di pianificazione', '>IGW':'sopra il valore limite d’immissione', '>AW':'sopra il valore d’allarme' }, igw:(p) => `Valore limite d’immissione ${p === 'day' ? 'di giorno' : 'di notte'} (OIF, locali abitativi)`, overN:n => `${n} sopra il VLI`, noiseHead:(o, n) => `${o} edifici su ${n} superano il valore limite d’immissione.`, noiseCount:'Conteggio degli edifici …', noiseNone:'Conteggio non possibile', noiseTheme:'Rumore · Catalogo Portolan', noiseIn:'a', noiseText:'Livello di valutazione Lr agli edifici, stato 2021. Tocca un punto per il valore.', noiseSrc:'UFAM, modello sonBASE 2021 · statistico, non vincolante',
+  it:{ noisePick:'Scegli un comune …', classes:{ '<PW':'sotto il valore di pianificazione', '>PW':'sopra il valore di pianificazione', '>IGW':'sopra il valore limite d’immissione', '>AW':'sopra il valore d’allarme' }, igw:(p) => `Valore limite d’immissione ${p === 'day' ? 'di giorno' : 'di notte'} (OIF, locali abitativi)`, overN:n => `${n} sopra il VLI`, noiseHead:(o, n) => `${o} edifici su ${n} superano il valore limite d’immissione.`, noiseCount:'Conteggio degli edifici …', noiseNone:'Conteggio non possibile', noiseTheme:'Rumore · Catalogo Portolan', noiseIn:'a', noiseText:'Livello di valutazione Lr agli edifici, stato 2021. Tocca un punto per il valore.', noiseSrc:'UFAM, modello sonBASE 2021 · statistico, non vincolante',
        noiseTitles:{ 'road-day':'Rumore stradale di giorno', 'road-night':'Rumore stradale di notte', 'rail-day':'Rumore ferroviario di giorno', 'rail-night':'Rumore ferroviario di notte' }, openCat:'Nel catalogo Portolan', limit:'Valore limite', use:'Utilizzo' },
-  en:{ classes:{ '<PW':'below planning value', '>PW':'above planning value', '>IGW':'above immission limit value', '>AW':'above alarm value' }, igw:(p) => `Immission limit value, ${p} (Noise Abatement Ordinance, living space)`, overN:n => `${n} above limit`, noiseHead:(o, n) => `${o} of ${n} buildings exceed the immission limit value.`, noiseCount:'Counting buildings …', noiseNone:'Building count not possible', noiseTheme:'Noise · Portolan catalog', noiseIn:'in', noiseText:'Rating level Lr at buildings, 2021. Tap a point for its value.', noiseSrc:'FOEN, sonBASE 2021 noise model · statistical, not legally binding',
+  en:{ noisePick:'Choose municipality …', classes:{ '<PW':'below planning value', '>PW':'above planning value', '>IGW':'above immission limit value', '>AW':'above alarm value' }, igw:(p) => `Immission limit value, ${p} (Noise Abatement Ordinance, living space)`, overN:n => `${n} above limit`, noiseHead:(o, n) => `${o} of ${n} buildings exceed the immission limit value.`, noiseCount:'Counting buildings …', noiseNone:'Building count not possible', noiseTheme:'Noise · Portolan catalog', noiseIn:'in', noiseText:'Rating level Lr at buildings, 2021. Tap a point for its value.', noiseSrc:'FOEN, sonBASE 2021 noise model · statistical, not legally binding',
        noiseTitles:{ 'road-day':'Road noise, day', 'road-night':'Road noise, night', 'rail-day':'Rail noise, day', 'rail-night':'Rail noise, night' }, openCat:'In the Portolan catalog', limit:'Limit class', use:'Use' }
 };
 Object.assign(t, NOISEX[lang]);
@@ -603,12 +603,35 @@ function buildNoise({ row, key, slug }) {
   card.innerHTML = `<div class="map"></div><div class="shade">
     <span class="theme">${t.noiseTheme}</span>
     <h2>${esc(t.noiseTitles[key])} <span style="font-weight:400;color:var(--muted)">${t.noiseIn} ${esc(row.municipalityName)} ${esc(row.canton)}</span></h2>
+    <div class="noise-pick" style="display:flex;gap:6px;margin:2px 0 6px;flex-wrap:wrap">
+      <input list="dl-muni" placeholder="${esc(t.noisePick)}" style="flex:1;min-width:150px;background:#ffffff1f;color:var(--fg);border:0;border-radius:8px;padding:7px 10px;font-size:13px">
+      <select style="background:#ffffff1f;color:var(--fg);border:0;border-radius:8px;padding:7px 8px;font-size:13px">${NOISE_SLUGS.map(k => `<option value="${k}"${k === key ? ' selected' : ''}>${esc(t.noiseTitles[k])}</option>`).join('')}</select></div>
     <p class="noise-lead">${esc(t.noiseText)}</p>
     <div class="legend noise-legend" style="flex-wrap:wrap"></div>
     <div class="meta"><span>${esc(t.noiseSrc)}</span></div>
     <div class="actions"><a href="https://data.bafu.admin.ch/geo/#/noise/${slug}/collection.json" target="_blank" rel="noopener">${t.openCat}</a>
       <button class="sec" data-next>${t.next}</button></div></div>`;
+  wireNoisePick(card, row, key);
   return card;
+}
+/* Gemeinde/Art wählen: Karte durch neue Variante ersetzen */
+function wireNoisePick(card, row, key) {
+  const inp = card.querySelector('.noise-pick input'), sel = card.querySelector('.noise-pick select');
+  let rows = [];
+  loadTree().then(r => { rows = r; let dl = document.getElementById('dl-muni');
+    if (!dl) { dl = document.createElement('datalist'); dl.id = 'dl-muni'; document.body.appendChild(dl);
+      dl.innerHTML = [...r].sort((a, b) => a.municipalityName.localeCompare(b.municipalityName)).map(m => `<option value="${esc(m.municipalityName)} ${esc(m.canton)}">`).join(''); } }).catch(() => {});
+  const apply = () => {
+    const v = inp.value.trim().toLowerCase();
+    const r = v ? rows.find(m => `${m.municipalityName} ${m.canton}`.toLowerCase() === v) || rows.find(m => m.municipalityName.toLowerCase() === v) : row;
+    if (!r) return;
+    const k = sel.value; if (r === row && k === key) return;
+    const nc = buildNoise({ row: r, key: k, slug: `${k}-building-rating-points` });
+    nc.querySelector('[data-next]').onclick = () => nc.nextElementSibling?.scrollIntoView();
+    mapObserver.unobserve(card); if (mapOf.has(card)) { mapOf.get(card).remove(); mapOf.delete(card); }
+    card.replaceWith(nc); mapObserver.observe(nc);
+  };
+  inp.addEventListener('change', apply); sel.addEventListener('change', apply);
 }
 /* Gebäude je Gemeinde zählen: GeoParquet aus dem Portolan-Katalog per Range-Requests lesen (hyparquet, nur 3 Spalten,
    Rowgroups über bbox-Statistik vorfiltern), Punkte im Gemeindepolygon nach Pegelklasse und Grenzwert zählen. */
