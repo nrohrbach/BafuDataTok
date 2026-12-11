@@ -1038,14 +1038,14 @@ function aggColor(v) {
   return AGG_STOPS[AGG_STOPS.length - 1][1];
 }
 const AGG_PQ = 'noise/agglomeration-exposure/agglomeration-exposure';
-const loadAgglo = () => cached('agglo:v1', async () => {
+const loadAgglo = () => cached('agglo:v2', async () => {
   const { h, compressors } = await pqLibs(), base = await portolanBase();
   const file = await h.asyncBufferFromUrl({ url: `${base}${AGG_PQ}.parquet` });
   const cols = ['agglomeration_name', 'agglomeration_bfs_number', 'residents', 'dwellings', 'bbox'];
   for (const k of ['road', 'rail']) for (const p of ['', '_day', '_night']) cols.push(`residents_above_limit_${k}${p}`, `dwellings_above_limit_${k}${p}`);
   const rows = await new Promise((res, rej) => h.parquetRead({ file, compressors, columns: cols, rowFormat: 'object', onComplete: res }).catch(rej));
   return rows.map(r => { const o = { ...r }; for (const k in o) if (typeof o[k] === 'bigint') o[k] = Number(o[k]);
-    if (o.bbox) o.bbox = { xmin: +o.bbox.xmin, ymin: +o.bbox.ymin, xmax: +o.bbox.xmax, ymax: +o.bbox.ymax }; return o; }).filter(r => r.residents > 0);
+    if (o.bbox) o.bbox = { xmin: +o.bbox.xmin, ymin: +o.bbox.ymin, xmax: +o.bbox.xmax, ymax: +o.bbox.ymax }; return o; }).filter(r => r.residents > 0 && !/^\s*keine\s+agglomeration/i.test(String(r.agglomeration_name)));   // Sammelzeile «keine Agglomerationsgemeinde» ist keine Agglomeration
 }, 7 * 24 * 3600e3);
 async function aggloEntry() {
   const rows = await loadAgglo(), kind = Math.random() < 0.7 ? 'road' : 'rail', share = r => r[`residents_above_limit_${kind}`] / r.residents;
