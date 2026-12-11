@@ -144,14 +144,14 @@ let lang = (params.get('lang') || navigator.language || 'de').slice(0,2);
 if (!I18N[lang]) lang = 'de';
 const t = I18N[lang];
 const NISX = {
-  de:{ nisTheme:'Strahlung · NIS-Umfrage', nisBasis:'Anteil der Befragten, gewichtet', persons:'Personen', nisSrc:'Repräsentative Umfrage BAFU/BAG, Nov. 2024 · Fragetext englisch', multi:'Mehrfachnennungen möglich', other:'Übrige', excl:'«Weiss nicht» ausgeschlossen',
-       nisTop:(p, a) => `${p} % antworteten «${a}»`, nisThen:(p, a) => `, danach «${a}» (${p} %).`, nisPos:(p, side) => `${p} % ${side}` },
-  fr:{ nisTheme:'Rayonnement · Enquête RNI', nisBasis:'Part des personnes interrogées, pondérée', persons:'personnes', nisSrc:'Enquête représentative OFEV/OFSP, nov. 2024 · questions en anglais', multi:'Plusieurs réponses possibles', other:'Autres', excl:'« Ne sait pas » exclu',
-       nisTop:(p, a) => `${p} % ont répondu « ${a} »`, nisThen:(p, a) => `, puis « ${a} » (${p} %).`, nisPos:(p, side) => `${p} % ${side}` },
-  it:{ nisTheme:'Radiazioni · Sondaggio NIR', nisBasis:'Quota degli intervistati, ponderata', persons:'persone', nisSrc:'Sondaggio rappresentativo UFAM/UFSP, nov. 2024 · domande in inglese', multi:'Risposte multiple possibili', other:'Altre', excl:'«Non so» escluso',
-       nisTop:(p, a) => `${p} % hanno risposto «${a}»`, nisThen:(p, a) => `, poi «${a}» (${p} %).`, nisPos:(p, side) => `${p} % ${side}` },
-  en:{ nisTheme:'Radiation · NIR survey', nisBasis:'Share of respondents, weighted', persons:'people', nisSrc:'Representative survey FOEN/FOPH, Nov 2024', multi:'Multiple answers possible', other:'Other', excl:'“Don’t know” excluded',
-       nisTop:(p, a) => `${p} % answered “${a}”`, nisThen:(p, a) => `, then “${a}” (${p} %).`, nisPos:(p, side) => `${p} % ${side}` }
+  de:{ nisTheme:'Strahlung · NIS-Umfrage', nisBasis:'Anteil der Befragten, gewichtet', persons:'Personen', nisSrc:'Repräsentative Umfrage BAFU/BAG, Nov. 2024', trNote:'Texte maschinell übersetzt', multi:'Mehrfachnennungen möglich', other:'Übrige', excl:'«Weiss nicht» ausgeschlossen',
+       nisTop:(a, m) => m ? `wählten «${a}»` : `antworteten «${a}»`, nisThen:(p, a) => `, danach «${a}» (${p} %).`, nisPos:(p, side) => `${p} % ${side}` },
+  fr:{ nisTheme:'Rayonnement · Enquête RNI', nisBasis:'Part des personnes interrogées, pondérée', persons:'personnes', nisSrc:'Enquête représentative OFEV/OFSP, nov. 2024', trNote:'Textes traduits automatiquement', multi:'Plusieurs réponses possibles', other:'Autres', excl:'« Ne sait pas » exclu',
+       nisTop:(a, m) => m ? `ont choisi « ${a} »` : `ont répondu « ${a} »`, nisThen:(p, a) => `, puis « ${a} » (${p} %).`, nisPos:(p, side) => `${p} % ${side}` },
+  it:{ nisTheme:'Radiazioni · Sondaggio NIR', nisBasis:'Quota degli intervistati, ponderata', persons:'persone', nisSrc:'Sondaggio rappresentativo UFAM/UFSP, nov. 2024', trNote:'Testi tradotti automaticamente', multi:'Risposte multiple possibili', other:'Altre', excl:'«Non so» escluso',
+       nisTop:(a, m) => m ? `hanno scelto «${a}»` : `hanno risposto «${a}»`, nisThen:(p, a) => `, poi «${a}» (${p} %).`, nisPos:(p, side) => `${p} % ${side}` },
+  en:{ nisTheme:'Radiation · NIR survey', nisBasis:'Share of respondents, weighted', persons:'people', nisSrc:'Representative survey FOEN/FOPH, Nov 2024', trNote:'', multi:'Multiple answers possible', other:'Other', excl:'“Don’t know” excluded',
+       nisTop:(a, m) => m ? `chose “${a}”` : `answered “${a}”`, nisThen:(p, a) => `, then “${a}” (${p} %).`, nisPos:(p, side) => `${p} % ${side}` }
 };
 Object.assign(t, NISX[lang]);
 const fmt = (v, d = 1) => Number(v).toLocaleString('de-CH', { maximumFractionDigits: d, minimumFractionDigits: 0 });
@@ -344,39 +344,78 @@ const loadNisItems = () => nisItemsP ||= cached('nisitems:v3', () => gql(`{ radi
       if (['categorical', 'boolean'].includes(r.responseValueType) && r.itemText && r.itemText.length > 12 && r.itemText.length < 180) m.set(r.itemId, r.itemText);
     return [...m];
   }));
-function nisAggregate(rows) {
+/* Felder der Antworttabelle zur Laufzeit ermitteln (zusätzliche response*-Felder → Auswahl-Flag bei Mehrfachfragen) */
+let nisFieldsP = null;
+const loadNisFields = () => nisFieldsP ||= cached('nisfields:v1', async () => {
+  let d = await gql(`{ __type(name:"Radiation_NisSurvey_Responses") { fields { name } } }`);
+  let f = d.__type?.fields?.map(x => x.name);
+  if (!f) {
+    d = await gql(`{ __schema { types { name } } }`);
+    const tn = d.__schema.types.map(x => x.name).find(n => /NisSurvey_Responses$/.test(n));
+    if (tn) f = (await gql(`{ __type(name:"${tn}") { fields { name } } }`)).__type?.fields?.map(x => x.name);
+  }
+  return (f || []).filter(n => /^(response|answer|selected|value|is)/i.test(n) && !['responseText', 'responseValueType'].includes(n)).slice(0, 8);
+});
+const TRUTHY = /^(true|1|yes|ja|oui|sì|selected|checked)$/i, FALSY = /^(false|0|no|nein|non|not selected|unchecked)$/i;
+function nisFlagField(rows, extra) {
+  for (const f of extra) {
+    const vals = new Set(rows.map(r => String(r[f]).trim()).filter(v => v !== 'null' && v !== 'undefined'));
+    if (vals.size && vals.size <= 4 && [...vals].every(v => TRUTHY.test(v) || FALSY.test(v)) && [...vals].some(v => TRUTHY.test(v)) && [...vals].some(v => FALSY.test(v))) return f;
+  }
+  return null;
+}
+function nisAggregate(rows, extra = []) {
   const w = new Map(); rows.forEach(r => w.set(r.interviewId, r.interviewWeight || 1));
+  const flag = nisFlagField(rows, extra);                          // Mehrfachfrage: je Option eine Zeile mit «gewählt / nicht gewählt»
   const seen = new Set(), sums = new Map(), valid = new Set();
   for (const r of rows) {
+    if (!r.responseText || NIS_DK.test(r.responseText)) continue;
+    if (flag) { valid.add(r.interviewId); if (!TRUTHY.test(String(r[flag]).trim())) continue; }
     const key = r.interviewId + '|' + r.responseText;
-    if (seen.has(key) || !r.responseText || NIS_DK.test(r.responseText)) continue;
+    if (seen.has(key)) continue;
     seen.add(key); valid.add(r.interviewId);
     sums.set(r.responseText, (sums.get(r.responseText) || 0) + w.get(r.interviewId));
   }
   const base = [...valid].reduce((a, id) => a + w.get(id), 0) || 1;   // Basis: Befragte mit gültiger Antwort (ohne «weiss nicht»)
   let bars = [...sums].map(([text, v]) => ({ text, pct: v / base * 100 }));
-  const multi = bars.reduce((a, b) => a + b.pct, 0) > 105;
+  const multi = !!flag || bars.reduce((a, b) => a + b.pct, 0) > 105;
   const low = k => String(k).trim().toLowerCase();
-  const scale = NIS_SCALES.find(sc => bars.length >= 2 && bars.every(b => sc.includes(low(b.text))));
+  const scale = !multi && NIS_SCALES.find(sc => bars.length >= 2 && bars.every(b => sc.includes(low(b.text))));
   if (scale) bars.sort((a, b) => scale.indexOf(low(a.text)) - scale.indexOf(low(b.text)));
   else {
     bars.sort((a, b) => b.pct - a.pct);
-    if (bars.length > 5) { const rest = bars.slice(4); bars = bars.slice(0, 4).concat({ text: t.other, pct: rest.reduce((a, b) => a + b.pct, 0), other: true }); }
+    if (bars.length > 6) { const rest = bars.slice(5); bars = bars.slice(0, 5).concat({ text: t.other, pct: multi ? Math.max(...rest.map(r => r.pct)) : rest.reduce((a, b) => a + b.pct, 0), other: true }); }
   }
-  return { bars, n: valid.size, multi, ordered: !!scale };
+  return { bars, n: valid.size, multi, ordered: !!scale, flag: !!flag };
+}
+/* Übersetzung der englischen Umfragetexte (MyMemory, CORS-fähig), je Text 30 Tage im localStorage */
+async function trText(txt) {
+  if (lang === 'en' || !txt) return txt;
+  try {
+    return await cached(`tr:${lang}:${txt}`, async () => {
+      const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(txt)}&langpair=en|${lang}`);
+      const j = await r.json(), out = j?.responseData?.translatedText;
+      if (!out || j.responseStatus !== 200 || /MYMEMORY|QUERY LENGTH/i.test(out)) throw new Error('keine Übersetzung');
+      return out;
+    }, 30 * 24 * 3600e3);
+  } catch { return txt; }
 }
 async function nisEntry() {
   const items = await loadNisItems();
   if (!items.length) throw new Error('Keine NIS-Fragen gefunden');
+  const extra = await loadNisFields().catch(() => []);
   for (let i = 0; i < 8; i++) {
     const [itemId, itemText] = pick(items);
     const d = await gql(`query($i:String!){ radiation{ nis_survey{
-        responses(where:{ itemId:{ _eq:$i } }, limit:9999) { interviewId interviewWeight responseText } } } }`, { i: itemId });
+        responses(where:{ itemId:{ _eq:$i } }, limit:9999) { interviewId interviewWeight responseText ${extra.join(' ')} } } } }`, { i: itemId });
     const rows = d.radiation.nis_survey.responses;
     if (!rows.length || rows.length >= 9999) continue;
-    const a = nisAggregate(rows);
-    if (a.bars.length < 2 || a.bars.length > 8) continue;
-    return { itemText, ...a };
+    const a = nisAggregate(rows, extra);
+    if (a.bars.length < 2 || a.bars.length > 9) continue;
+    if (a.bars.every(b => b.pct > 99.5)) continue;               // keine aussagekräftige Verteilung
+    const [q, ...txts] = await Promise.all([trText(itemText), ...a.bars.map(b => b.other ? b.text : trText(b.text))]);
+    a.bars.forEach((b, k) => { b.orig = b.text; b.text = txts[k]; });
+    return { itemText: q, ...a };
   }
   throw new Error('Keine NIS-Auswertung möglich');
 }
@@ -600,7 +639,7 @@ function buildNis({ itemText, bars, n, multi, ordered }) {
   const f = p => fmt(p, 0);
   const real = bars.filter(b => !b.other);
   const top = [...real].sort((a, b) => b.pct - a.pct);
-  let sentence = t.nisTop(f(top[0].pct), top[0].text) + (top[1] ? t.nisThen(f(top[1].pct), top[1].text) : '.');
+  let sentence = t.nisTop(top[0].text, multi) + (top[1] ? t.nisThen(f(top[1].pct), top[1].text) : '.');
   const lead = f(top[0].pct);
   const col = (b, i) => b.other ? '#7a8591' : ordered ? rampOrdered(i / Math.max(1, bars.length - 1)) : '#4aa3ff';
   const card = document.createElement('section'); card.className = 'card plain';
@@ -611,7 +650,7 @@ function buildNis({ itemText, bars, n, multi, ordered }) {
     <div class="bars">${bars.map((b, i) => `<div class="bar" title="${esc(b.text)}: ${fmt(b.pct, 1)} % ${esc(t.nisBasis)}">
       <div class="row"><span>${esc(b.text)}</span><span>${f(b.pct)} %</span></div>
       <div class="track"><i style="width:${Math.min(100, b.pct).toFixed(1)}%;background:${col(b, i)}"></i></div></div>`).join('')}</div>
-    <div class="meta"><span>${t.nisBasis}</span><span>n = ${fmt(n, 0)} ${t.persons}</span><span>${t.excl}</span>${multi ? `<span>${t.multi}</span>` : ''}<span>${t.nisSrc}</span></div>
+    <div class="meta"><span>${t.nisBasis}</span><span>n = ${fmt(n, 0)} ${t.persons}</span><span>${t.excl}</span>${lang !== 'en' ? `<span>${t.trNote}</span>` : ''}${multi ? `<span>${t.multi}</span>` : ''}<span>${t.nisSrc}</span></div>
     <div class="actions"><a href="${CONFIG.portalUrl}dataproduct-radiation-nis-survey" target="_blank" rel="noopener">${t.open}</a>
       <button class="sec" data-next>${t.next}</button></div></div>`;
   return card;
