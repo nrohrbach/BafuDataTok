@@ -704,25 +704,32 @@ async function parquetUrl(slug) {
   }
   return new URL(a.href, cb).href;
 }
-async function noiseStats(slug, g, items) {
+/* Datei + Metadaten je Collection einmal öffnen und für alle Karten wiederverwenden (Footer-Request spart sich der Rest) */
+const pqOpened = {};
+const pqOpen = slug => pqOpened[slug] ||= (async () => {
   const { h, compressors } = await pqLibs(), url = await parquetUrl(slug);
-  const file = await h.asyncBufferFromUrl({ url }), meta = await h.parquetMetadataAsync(file);
+  let file = await h.asyncBufferFromUrl({ url }); if (h.cachedAsyncBuffer) file = h.cachedAsyncBuffer(file);
+  return { h, compressors, file, meta: await h.parquetMetadataAsync(file) };
+})().catch(e => { delete pqOpened[slug]; throw e; });
+async function noiseStats(slug, g, items, prog) {
+  const { h, compressors, file, meta } = await pqOpen(slug);
   const rings = outerRings(g), bb = geomBounds(g);
   const corners = [[bb.getWest(), bb.getSouth()], [bb.getEast(), bb.getNorth()]];
   const bins = items.map(() => 0), overBins = items.map(() => 0), es = {}, cls = {}; let total = 0, over = 0, haveClass = false, read = 0, skipped = 0;
   const binOf = v => { let b = 0; for (let i = 1; i < items.length; i++) if (v >= items[i][0]) b = i; return b; };
   // LV95-Bounding-Box der Gemeinde (grosszügig, aus WGS84-Ecken rückgerechnet über Näherung: ±0.0001° ≈ 10 m Puffer ignorierbar)
   const lvBox = wgsBoxToLv(bb);
-  let rowStart = 0;
+  let rowStart = 0; const todo = [];
   for (const rg of meta.row_groups) {
     const n = Number(rg.num_rows), start = rowStart; rowStart += n;
     const st = p => { const c = rg.columns.find(c => (c.meta_data?.path_in_schema || []).join('.') === p); return c?.meta_data?.statistics; };
     const [xa, xb, ya, yb] = ['bbox.xmin', 'bbox.xmax', 'bbox.ymin', 'bbox.ymax'].map(st);
     if (xa?.min_value != null && xb?.max_value != null && ya?.min_value != null && yb?.max_value != null &&
         (Number(xb.max_value) < lvBox.x0 || Number(xa.min_value) > lvBox.x1 || Number(yb.max_value) < lvBox.y0 || Number(ya.min_value) > lvBox.y1)) { skipped++; continue; }
-    read++;
-    const rows = await new Promise((res, rej) => h.parquetRead({ file, metadata: meta, compressors, rowStart: start, rowEnd: start + n,
-      columns: ['bbox', 'rating_level_db', 'limit_value_class', 'sensitivity_level'], rowFormat: 'object', onComplete: res }).catch(rej));
+    todo.push([start, n]);
+  }
+  read = todo.length;
+  const handle = rows => {
     for (const r of rows) {
       let x = r.bbox?.xmin, y = r.bbox?.ymin; if (x == null || y == null) continue;
       if (x < 2e6) [x, y] = [y, x];                                          // x/y-Konvention tolerieren
@@ -736,7 +743,16 @@ async function noiseStats(slug, g, items) {
       if (bin >= 0 && /IGW|AW/.test(r.limit_value_class || '')) overBins[bin]++;
       if (r.limit_value_class) { haveClass = true; cls[r.limit_value_class] = (cls[r.limit_value_class] || 0) + 1; if (/IGW|AW/.test(r.limit_value_class)) over++; }
     }
-  }
+  };
+  let next = 0, done = 0;                                                      // 4 Row-Groups gleichzeitig lesen
+  await Promise.all(Array.from({ length: Math.min(4, todo.length) }, async () => {
+    while (next < todo.length) {
+      const [start, n] = todo[next++];
+      const rows = await new Promise((res, rej) => h.parquetRead({ file, metadata: meta, compressors, rowStart: start, rowEnd: start + n,
+        columns: ['bbox', 'rating_level_db', 'limit_value_class', 'sensitivity_level'], rowFormat: 'object', onComplete: res }).catch(rej));
+      handle(rows); prog?.(++done, todo.length);
+    }
+  }));
   console.info(`Lärm-Statistik: Rowgroups gelesen ${read}, übersprungen ${skipped}, Gebäude ${total}`);
   if (!total) throw new Error('keine Gebäude in der Gemeinde');
   if (!haveClass) over = bins.slice(Math.max(1, items.length - 2)).reduce((a, b) => a + b, 0);
@@ -810,7 +826,7 @@ async function runNoiseStats(card, g) {
   const keep = lead.textContent;
   lead.textContent = t.noiseCount;
   try {
-    const st = await cached(`noisestat:v3:${card._noise.slug}:${card._noise.bfs}`, () => noiseStats(card._noise.slug, g, items), 7 * 24 * 3600e3);
+    const st = await cached(`noisestat:v3:${card._noise.slug}:${card._noise.bfs}`, () => noiseStats(card._noise.slug, g, items, (d, n) => { lead.textContent = `${t.noiseCount} ${Math.round(d / n * 100)} %`; }), 7 * 24 * 3600e3);
     const pct = v => st.total ? v / st.total * 100 : 0;
     lead.innerHTML = `<b style="font-size:1.25em;color:var(--blue)">${fmt(pct(st.over), 0)} %</b> ${esc(t.noiseHead(fmt(st.over, 0), fmt(st.total, 0)))}`;
     const sl = items.map(([v, c], i) => { const nx = items[i + 1]?.[0];
